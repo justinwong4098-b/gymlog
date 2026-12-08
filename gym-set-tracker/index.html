@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+  <title>IRONLOG — Gym Set Tracker</title>
+
+  <!-- iOS PWA Meta Tags -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="IronLog" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="format-detection" content="telephone=no" />
+
+  <link rel="manifest" href="manifest.json" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="stylesheet" href="styles.css?v=1.6" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header -->
+    <header class="app-header">
+      <div class="header-left">
+        <div class="title-row">
+          <h1 class="app-title" id="header-title">Today</h1>
+          <span class="version-badge" id="app-version-badge">v1.6</span>
+        </div>
+        <p class="app-subtitle" id="header-subtitle"></p>
+      </div>
+      <div class="header-actions">
+        <button type="button" id="unit-toggle-btn" class="pill-btn" aria-label="Toggle weight unit">
+          <span id="unit-label">kg</span>
+        </button>
+        <button type="button" id="backup-open-btn" class="icon-btn" aria-label="Backup and settings" title="Backup & Settings">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Views -->
+    <main class="main-content">
+      <!-- TAB 1: LOG -->
+      <section id="view-log" class="view active" aria-label="Log Workout Set">
+        <!-- Active Template Checklist Banner -->
+        <div id="active-plan-card" class="card plan-card hidden">
+          <div class="plan-header">
+            <div class="plan-title-wrap">
+              <span class="plan-eyebrow">FOLLOWING WORKOUT</span>
+              <h2 class="plan-title" id="active-plan-name"></h2>
+            </div>
+            <div class="plan-header-actions">
+              <span class="plan-progress" id="active-plan-progress">0 / 0</span>
+              <button type="button" id="exit-plan-btn" class="text-btn">Exit</button>
+            </div>
+          </div>
+          <p class="plan-hint">Tap an exercise to select it below — log as many sets as you want and change anything freely.</p>
+          <div id="active-plan-list" class="plan-list"></div>
+          <div id="plan-next-bar" class="plan-next-bar hidden">
+            <button type="button" id="plan-next-btn" class="secondary-btn small full-width">Next Exercise →</button>
+          </div>
+        </div>
+
+        <form id="set-form" class="card form-card" autocomplete="off">
+          <div class="field-group">
+            <div class="field-label-row">
+              <label for="workout-input" class="field-label">Workout Name</label>
+              <button type="button" id="clear-workout-btn" class="text-btn hidden">Clear</button>
+            </div>
+            <div class="input-wrap">
+              <input
+                type="text"
+                id="workout-input"
+                class="text-input"
+                placeholder="e.g. Bench Press, Squat, Lat Pulldown"
+                required
+                maxlength="80"
+                enterkeyhint="next"
+              />
+            </div>
+            <div id="workout-suggestions" class="chip-row" aria-label="Recent workouts"></div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Set Type</span>
+            <div class="segmented-control" role="radiogroup" aria-label="Set type">
+              <button type="button" class="seg-btn active" data-type="normal" role="radio" aria-checked="true">
+                <span class="seg-dot dot-normal"></span>
+                Normal
+              </button>
+              <button type="button" class="seg-btn" data-type="top" role="radio" aria-checked="false">
+                <span class="seg-dot dot-top"></span>
+                Top Set
+              </button>
+              <button type="button" class="seg-btn" data-type="backoff" role="radio" aria-checked="false">
+                <span class="seg-dot dot-backoff"></span>
+                Backoff
+              </button>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="field-group">
+              <label for="weight-input" class="field-label">Weight (<span class="dynamic-unit">kg</span>)</label>
+              <div class="stepper-box">
+                <button type="button" class="step-btn" data-step="weight" data-delta="-2.5" aria-label="Decrease weight">−</button>
+                <input
+                  type="number"
+                  id="weight-input"
+                  class="num-input"
+                  inputmode="decimal"
+                  step="any"
+                  min="0"
+                  placeholder="0"
+                  required
+                />
+                <button type="button" class="step-btn" data-step="weight" data-delta="2.5" aria-label="Increase weight">+</button>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label for="reps-input" class="field-label">Reps</label>
+              <div class="stepper-box">
+                <button type="button" class="step-btn" data-step="reps" data-delta="-1" aria-label="Decrease reps">−</button>
+                <input
+                  type="number"
+                  id="reps-input"
+                  class="num-input"
+                  inputmode="numeric"
+                  step="1"
+                  min="1"
+                  placeholder="0"
+                  required
+                />
+                <button type="button" class="step-btn" data-step="reps" data-delta="1" aria-label="Increase reps">+</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="remark-input" class="field-label">Remark <span class="optional-tag">optional</span></label>
+            <input
+              type="text"
+              id="remark-input"
+              class="text-input"
+              placeholder="e.g. RPE 9, paused, felt strong, 3m rest"
+              maxlength="160"
+              enterkeyhint="done"
+            />
+          </div>
+
+          <button type="submit" class="primary-btn" id="submit-set-btn">
+            Log Set
+          </button>
+        </form>
+
+        <!-- Today's Summary Bar -->
+        <div class="section-header">
+          <div>
+            <div class="today-title-row">
+              <h2 class="section-title">Today's Sets</h2>
+              <span id="today-day-name-pill" class="day-name-pill hidden"></span>
+            </div>
+            <span class="section-meta" id="today-summary-meta">0 sets</span>
+          </div>
+          <button type="button" id="save-today-template-btn" class="secondary-btn small hidden">Name &amp; Save</button>
+        </div>
+
+        <div id="today-list" class="workout-groups"></div>
+      </section>
+
+      <!-- TAB 2: TEMPLATES -->
+      <section id="view-templates" class="view" aria-label="Workout Templates">
+        <div class="section-header first-header">
+          <div>
+            <h2 class="section-title">Saved Templates</h2>
+            <span class="section-meta" id="templates-summary-meta">0 templates</span>
+          </div>
+          <button type="button" id="new-template-btn" class="mini-action-btn primary">+ New Template</button>
+        </div>
+        <div id="templates-list" class="workout-groups"></div>
+      </section>
+
+      <!-- TAB 3: REVIEW (Post-Workout Check-in & Gemini Export) -->
+      <section id="view-review" class="view" aria-label="Post-Workout Review and Gemini Analysis">
+        <!-- Scope Switcher (Single Day vs Last 7 Days) -->
+        <div class="card review-top-card">
+          <div class="review-mode-bar">
+            <div class="segmented-control two-seg" id="review-scope-control" role="radiogroup" aria-label="Review scope">
+              <button type="button" class="seg-btn active" data-scope="day" role="radio" aria-checked="true">Single Day</button>
+              <button type="button" class="seg-btn" data-scope="week" role="radio" aria-checked="false">Last 7 Days</button>
+            </div>
+          </div>
+
+          <div class="review-date-nav" id="review-date-nav">
+            <button type="button" class="icon-btn small-icon" id="review-prev-day-btn" aria-label="Previous day">‹</button>
+            <div class="review-date-center">
+              <span class="review-date-label" id="review-date-label">Today</span>
+              <span class="review-date-sub" id="review-date-sub"></span>
+            </div>
+            <button type="button" class="icon-btn small-icon" id="review-next-day-btn" aria-label="Next day">›</button>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Training Goal</span>
+            <div class="option-pills" id="review-goal-pills">
+              <button type="button" class="opt-pill" data-goal="Hypertrophy">Hypertrophy</button>
+              <button type="button" class="opt-pill" data-goal="Strength">Strength</button>
+              <button type="button" class="opt-pill" data-goal="Cutting">Cutting</button>
+              <button type="button" class="opt-pill" data-goal="General Fitness">General</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Daily Check-In Questionnaire -->
+        <div class="card checkin-card" id="review-checkin-card">
+          <div class="checkin-header">
+            <h2 class="section-title">Daily Check-In</h2>
+            <span class="section-meta" id="checkin-saved-hint">Auto-saved</span>
+          </div>
+
+          <div class="field-group">
+            <div class="field-label-row">
+              <label for="checkin-bodyweight" class="field-label">Morning Weight (<span class="dynamic-unit">kg</span>) <span class="optional-tag">fasted</span></label>
+              <span class="section-meta" id="checkin-bw-ref"></span>
+            </div>
+            <input
+              type="number"
+              id="checkin-bodyweight"
+              class="text-input"
+              inputmode="decimal"
+              step="0.1"
+              min="0"
+              placeholder="Before eating or drinking"
+            />
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Pre-Workout Caffeine</span>
+            <div class="option-pills" data-checkin-field="caffeine">
+              <button type="button" class="opt-pill" data-val="None">None</button>
+              <button type="button" class="opt-pill" data-val="Coffee / Tea">Coffee / Tea</button>
+              <button type="button" class="opt-pill" data-val="Pre-Workout">Pre-Workout</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Pre-Workout Carbs</span>
+            <div class="option-pills" data-checkin-field="carbs">
+              <button type="button" class="opt-pill" data-val="Fasted">Fasted</button>
+              <button type="button" class="opt-pill" data-val="Light Carbs">Light Carbs</button>
+              <button type="button" class="opt-pill" data-val="Full Meal">Full Meal</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Energy / Fatigue</span>
+            <div class="option-pills" data-checkin-field="fatigue">
+              <button type="button" class="opt-pill" data-val="Fresh">Fresh</button>
+              <button type="button" class="opt-pill" data-val="Normal">Normal</button>
+              <button type="button" class="opt-pill" data-val="Tired">Tired</button>
+              <button type="button" class="opt-pill" data-val="Drained">Drained</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Muscle Feel / Pump</span>
+            <div class="option-pills" data-checkin-field="pump">
+              <button type="button" class="opt-pill" data-val="Weak">Weak</button>
+              <button type="button" class="opt-pill" data-val="OK">OK</button>
+              <button type="button" class="opt-pill" data-val="Good">Good</button>
+              <button type="button" class="opt-pill" data-val="Great">Great</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Overall Effort</span>
+            <div class="option-pills" data-checkin-field="effort">
+              <button type="button" class="opt-pill" data-val="Easy">Easy</button>
+              <button type="button" class="opt-pill" data-val="Just Right">Just Right</button>
+              <button type="button" class="opt-pill" data-val="Hard">Hard</button>
+              <button type="button" class="opt-pill" data-val="All Out">All Out</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Last Night's Sleep</span>
+            <div class="option-pills" data-checkin-field="sleep">
+              <button type="button" class="opt-pill" data-val="Good">Good</button>
+              <button type="button" class="opt-pill" data-val="Average">Average</button>
+              <button type="button" class="opt-pill" data-val="Poor">Poor</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Joints / Discomfort <span class="optional-tag">multi-select</span></span>
+            <div class="option-pills" id="checkin-joints-pills">
+              <button type="button" class="opt-pill" data-joint="None">None</button>
+              <button type="button" class="opt-pill" data-joint="Shoulder">Shoulder</button>
+              <button type="button" class="opt-pill" data-joint="Elbow">Elbow</button>
+              <button type="button" class="opt-pill" data-joint="Wrist">Wrist</button>
+              <button type="button" class="opt-pill" data-joint="Lower Back">Lower Back</button>
+              <button type="button" class="opt-pill" data-joint="Knee">Knee</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="checkin-note" class="field-label">Extra Note <span class="optional-tag">optional</span></label>
+            <input
+              type="text"
+              id="checkin-note"
+              class="text-input"
+              maxlength="240"
+              placeholder="e.g. felt strong on bench, shorter rest, tight shoulder"
+            />
+          </div>
+        </div>
+
+        <!-- Gemini Export Card -->
+        <div class="card gemini-card">
+          <div class="gemini-header">
+            <div>
+              <h2 class="section-title">Gemini Analysis Prompt</h2>
+              <span class="section-meta" id="gemini-summary-meta">Includes workout sets + comparison vs last session</span>
+            </div>
+            <button type="button" id="prompt-lang-btn" class="pill-btn">繁中</button>
+          </div>
+          <pre id="gemini-prompt-preview" class="prompt-preview"></pre>
+          <div class="gemini-actions">
+            <button type="button" id="copy-gemini-btn" class="primary-btn">Copy for Gemini</button>
+            <button type="button" id="copy-open-gemini-btn" class="secondary-btn full-width">Copy &amp; Open Gemini ↗</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: HISTORY -->
+      <section id="view-history" class="view" aria-label="Workout History">
+        <div class="card filter-card">
+          <div class="search-row">
+            <svg class="search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input
+              type="search"
+              id="history-search"
+              class="search-input"
+              placeholder="Search workout or remark..."
+            />
+          </div>
+          <div class="filter-pills" id="history-type-filters">
+            <button type="button" class="filter-pill active" data-filter="all">All</button>
+            <button type="button" class="filter-pill" data-filter="top">Top Set</button>
+            <button type="button" class="filter-pill" data-filter="backoff">Backoff</button>
+            <button type="button" class="filter-pill" data-filter="normal">Normal</button>
+          </div>
+        </div>
+
+        <div id="history-list" class="history-days"></div>
+      </section>
+
+      <!-- TAB 3: PROGRESS -->
+      <section id="view-progress" class="view" aria-label="Workout Progress">
+        <div class="card">
+          <label for="progress-workout-select" class="field-label">Select Workout</label>
+          <select id="progress-workout-select" class="select-input"></select>
+        </div>
+
+        <div id="progress-content">
+          <div class="stats-grid" id="progress-stats"></div>
+          <div class="card chart-card">
+            <div class="chart-header">
+              <h3 class="chart-title">Weight Progression</h3>
+              <span class="chart-legend">
+                <span class="legend-item"><i class="seg-dot dot-top"></i>Top</span>
+                <span class="legend-item"><i class="seg-dot dot-normal"></i>Best</span>
+              </span>
+            </div>
+            <div id="progress-chart" class="chart-container"></div>
+          </div>
+          <div class="section-header">
+            <h2 class="section-title">Recent Sessions</h2>
+            <span class="section-meta" id="progress-count-meta"></span>
+          </div>
+          <div id="progress-entries" class="workout-groups"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Bottom Tab Bar -->
+    <nav class="tab-bar" aria-label="Main navigation">
+      <button type="button" class="tab-btn active" data-tab="log" aria-current="page">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="10"></circle>
+          <line x1="12" y1="8" x2="12" y2="16"></line>
+          <line x1="8" y1="12" x2="16" y2="12"></line>
+        </svg>
+        <span>Log</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="templates">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"></path>
+          <rect x="9" y="3" width="6" height="4" rx="1"></rect>
+          <line x1="9" y1="12" x2="15" y2="12"></line>
+          <line x1="9" y1="16" x2="13" y2="16"></line>
+        </svg>
+        <span>Templates</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="review">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3z"></path>
+        </svg>
+        <span>Review</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="history">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+          <line x1="16" y1="2" x2="16" y2="6"></line>
+          <line x1="8" y1="2" x2="8" y2="6"></line>
+          <line x1="3" y1="10" x2="21" y2="10"></line>
+        </svg>
+        <span>History</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="progress">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+        </svg>
+        <span>Progress</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Edit Set Modal -->
+  <div id="edit-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="edit-modal-title" class="modal-title">Edit Set</h2>
+        <button type="button" class="icon-btn" id="edit-close-btn" aria-label="Close">✕</button>
+      </div>
+      <form id="edit-form" autocomplete="off">
+        <input type="hidden" id="edit-id" />
+        <div class="field-group">
+          <label for="edit-workout" class="field-label">Workout Name</label>
+          <input type="text" id="edit-workout" class="text-input" required maxlength="80" />
+        </div>
+        <div class="field-group">
+          <span class="field-label">Set Type</span>
+          <div class="segmented-control" id="edit-type-control">
+            <button type="button" class="seg-btn" data-type="normal"><span class="seg-dot dot-normal"></span>Normal</button>
+            <button type="button" class="seg-btn" data-type="top"><span class="seg-dot dot-top"></span>Top Set</button>
+            <button type="button" class="seg-btn" data-type="backoff"><span class="seg-dot dot-backoff"></span>Backoff</button>
+          </div>
+        </div>
+        <div class="two-col">
+          <div class="field-group">
+            <label for="edit-weight" class="field-label">Weight (<span id="edit-unit-label">kg</span>)</label>
+            <input type="number" id="edit-weight" class="text-input" inputmode="decimal" step="any" min="0" required />
+          </div>
+          <div class="field-group">
+            <label for="edit-reps" class="field-label">Reps</label>
+            <input type="number" id="edit-reps" class="text-input" inputmode="numeric" step="1" min="1" required />
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="edit-remark" class="field-label">Remark</label>
+          <input type="text" id="edit-remark" class="text-input" maxlength="160" placeholder="Optional remark" />
+        </div>
+        <div class="modal-actions">
+          <button type="button" id="edit-delete-btn" class="danger-btn">Delete</button>
+          <button type="submit" class="primary-btn">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Save Template Modal -->
+  <div id="save-template-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="save-template-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="save-template-title" class="modal-title">Name Workout &amp; Save</h2>
+        <button type="button" class="icon-btn" id="save-template-close-btn" aria-label="Close">✕</button>
+      </div>
+      <form id="save-template-form" autocomplete="off">
+        <div class="field-group">
+          <label for="template-name-input" class="field-label">Workout Day Name</label>
+          <input type="text" id="template-name-input" class="text-input" placeholder="e.g. Push, Pull, Legs, Upper A" required maxlength="60" />
+        </div>
+        <div class="field-group">
+          <span class="field-label">Template Color</span>
+          <div class="color-picker-row" id="template-color-picker" role="radiogroup" aria-label="Template color"></div>
+        </div>
+        <div class="field-group">
+          <div class="field-label-row">
+            <label for="template-add-exercise-input" class="field-label">Exercises (in order)</label>
+            <span class="section-meta" id="template-ex-count-label">0 exercises</span>
+          </div>
+          <div class="tpl-add-row">
+            <input
+              type="text"
+              id="template-add-exercise-input"
+              class="text-input"
+              placeholder="Add exercise (e.g. Dumbbell Push)"
+              maxlength="80"
+              enterkeyhint="done"
+            />
+            <button type="button" id="template-add-exercise-btn" class="secondary-btn">Add</button>
+          </div>
+          <div id="template-ex-suggestions" class="chip-row" aria-label="Quick add recent exercises"></div>
+          <div id="template-editor-list" class="tpl-editor-list"></div>
+        </div>
+        <label class="checkbox-row" id="save-to-templates-row">
+          <input type="checkbox" id="save-to-templates-checkbox" checked />
+          <span>Save to Templates so I can follow it again</span>
+        </label>
+        <button type="submit" class="primary-btn" id="save-template-submit-btn">Save</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Settings & Backup Modal -->
+  <div id="backup-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="backup-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="backup-modal-title" class="modal-title">Settings & Data</h2>
+        <button type="button" class="icon-btn" id="backup-close-btn" aria-label="Close">✕</button>
+      </div>
+      <div class="settings-list">
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">App Updates</div>
+            <div class="setting-desc">Current version: <span id="settings-version-inline">v1.6</span></div>
+          </div>
+          <button type="button" id="check-update-btn" class="secondary-btn">Check Now</button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Default Weight Unit</div>
+            <div class="setting-desc">Applies to new sets & step buttons</div>
+          </div>
+          <button type="button" id="modal-unit-btn" class="pill-btn">kg</button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Export Backup (JSON)</div>
+            <div class="setting-desc">Save a copy of all logged sets</div>
+          </div>
+          <button type="button" id="export-btn" class="secondary-btn">Export</button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Import Backup (JSON)</div>
+            <div class="setting-desc">Restore sets from a backup file</div>
+          </div>
+          <label class="secondary-btn file-btn">
+            Import
+            <input type="file" id="import-input" accept="application/json" hidden />
+          </label>
+        </div>
+        <div class="setting-row danger-row">
+          <div>
+            <div class="setting-label">Clear All Data</div>
+            <div class="setting-desc">Permanently delete all local logs</div>
+          </div>
+          <button type="button" id="clear-all-btn" class="danger-btn small">Clear</button>
+        </div>
+      </div>
+      <p class="storage-note">IronLog <span id="settings-version-text">v1.6</span> · Stored privately on your iPhone, 100% offline.</p>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js?v=1.6"></script>
+</body>
+</html>
