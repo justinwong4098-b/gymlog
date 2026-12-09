@@ -1965,6 +1965,113 @@ body {
   letter-spacing: 0.02em;
 }
 
+/* Sunday Weekly Review Card */
+.weekly-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.weekly-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.weekly-stat-box {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 9px 4px;
+  text-align: center;
+}
+
+.weekly-stat-val {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.2;
+}
+
+.weekly-stat-lbl {
+  margin-top: 3px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+
+.weekly-days-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.weekly-day-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.weekly-day-row:active {
+  background: var(--surface-pressed);
+}
+
+.weekly-day-row.is-sunday {
+  border-color: rgba(245, 158, 11, 0.32);
+}
+
+.weekly-day-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.weekly-day-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  width: 66px;
+  flex-shrink: 0;
+}
+
+.weekly-day-row.is-sunday .weekly-day-tag {
+  color: var(--top-color);
+}
+
+.weekly-day-routine {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.weekly-day-routine.rest {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.weekly-day-right {
+  font-size: 11px;
+  color: var(--text-secondary);
+  text-align: right;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 /* Update / Reboot Overlay */
 .update-overlay {
   position: fixed;

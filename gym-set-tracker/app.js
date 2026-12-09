@@ -1,13 +1,14 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v2.3';
+  const APP_VERSION = 'v2.4';
   const STORAGE_KEY = 'ironlog_sets_v1';
   const SETTINGS_KEY = 'ironlog_settings_v1';
   const TEMPLATES_KEY = 'ironlog_templates_v1';
   const DAY_NAMES_KEY = 'ironlog_day_names_v1';
   const ACTIVE_PLAN_KEY = 'ironlog_active_plan_v1';
   const CHECKINS_KEY = 'ironlog_checkins_v1';
+  const WEEKLY_CHECKINS_KEY = 'ironlog_weekly_checkins_v1';
 
   const TEMPLATE_COLORS = [
     { id: 'amber',  label: 'Amber',  hex: '#f59e0b', bg: 'rgba(245, 158, 11, 0.15)', border: 'rgba(245, 158, 11, 0.45)' },
@@ -31,6 +32,7 @@
   let templates = loadTemplates();
   let dayNames = loadDayNames();
   let checkins = loadCheckins();
+  let weeklyCheckins = loadWeeklyCheckins();
   let activePlan = loadActivePlan();
   let pendingTemplateDateKey = null;
   let pendingTemplateExercises = [];
@@ -39,6 +41,7 @@
   let activeTab = 'log';
   let reviewScope = 'day'; // 'day' | 'week'
   let reviewDateKey = getTodayKey();
+  let reviewWeekStartKey = getMondayOfDateKey(getTodayKey());
   let progressMode = 'lifts'; // 'lifts' | 'calendar'
   let calendarYear = new Date().getFullYear();
   let calendarMonth = new Date().getMonth();
@@ -97,8 +100,18 @@
   const reviewNextDayBtn = document.getElementById('review-next-day-btn');
   const reviewDateLabel = document.getElementById('review-date-label');
   const reviewDateSub = document.getElementById('review-date-sub');
+  const reviewWeekNav = document.getElementById('review-week-nav');
+  const reviewPrevWeekBtn = document.getElementById('review-prev-week-btn');
+  const reviewNextWeekBtn = document.getElementById('review-next-week-btn');
+  const reviewWeekLabel = document.getElementById('review-week-label');
+  const reviewWeekSub = document.getElementById('review-week-sub');
   const reviewGoalPills = document.getElementById('review-goal-pills');
   const reviewCheckinCard = document.getElementById('review-checkin-card');
+  const reviewWeeklyCard = document.getElementById('review-weekly-card');
+  const weeklyMfpCsvInput = document.getElementById('weekly-mfp-csv-input');
+  const weeklyStatsGrid = document.getElementById('weekly-stats-grid');
+  const weeklyDaysList = document.getElementById('weekly-days-list');
+  const weeklySundayNoteInput = document.getElementById('weekly-sunday-note');
   const checkinBodyweightInput = document.getElementById('checkin-bodyweight');
   const pasteBwBtn = document.getElementById('paste-bw-btn');
   const checkinBwRef = document.getElementById('checkin-bw-ref');
@@ -314,6 +327,32 @@
     localStorage.setItem(CHECKINS_KEY, JSON.stringify(checkins));
   }
 
+  function loadWeeklyCheckins() {
+    try {
+      const raw = localStorage.getItem(WEEKLY_CHECKINS_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveWeeklyCheckins() {
+    localStorage.setItem(WEEKLY_CHECKINS_KEY, JSON.stringify(weeklyCheckins));
+  }
+
+  function getOrCreateWeeklyCheckin(weekStartKey) {
+    if (!weeklyCheckins[weekStartKey]) {
+      weeklyCheckins[weekStartKey] = {
+        recovery: '',
+        adherence: '',
+        note: ''
+      };
+    }
+    return weeklyCheckins[weekStartKey];
+  }
+
   function loadActivePlan() {
     try {
       const raw = localStorage.getItem(ACTIVE_PLAN_KEY);
@@ -487,7 +526,7 @@
     } else if (activeTab === 'review') {
       headerTitle.textContent = 'Review';
       headerSubtitle.textContent =
-        reviewScope === 'week' ? 'Last 7 days · Gemini report' : 'Daily check-in · Gemini coach';
+        reviewScope === 'week' ? 'Sunday weekly review · Gemini' : 'Daily check-in · Gemini coach';
     } else if (activeTab === 'history') {
       headerTitle.textContent = 'History';
       headerSubtitle.textContent = `${sets.length} total ${sets.length === 1 ? 'set' : 'sets'} logged`;
@@ -1365,6 +1404,22 @@
     return getTodayKey(dt);
   }
 
+  function getMondayOfDateKey(dateKey) {
+    const [y, m, d] = dateKey.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    const offset = (dt.getDay() + 6) % 7; // Mon = 0 ... Sun = 6
+    dt.setDate(dt.getDate() - offset);
+    return getTodayKey(dt);
+  }
+
+  function getWeekDates(mondayKey) {
+    const out = [];
+    for (let i = 0; i < 7; i++) {
+      out.push(shiftDateKey(mondayKey, i));
+    }
+    return out;
+  }
+
   function getOrCreateCheckin(dateKey) {
     if (!checkins[dateKey]) {
       checkins[dateKey] = {
@@ -1775,19 +1830,17 @@
     return lines.join('\n');
   }
 
-  function buildWeeklyPrompt() {
+  function buildWeeklyPrompt(weekStartKey = reviewWeekStartKey) {
     const isZh = settings.promptLang === 'zh';
-    const todayKey = getTodayKey();
-    const dates = [];
-    for (let i = 6; i >= 0; i--) {
-      dates.push(shiftDateKey(todayKey, -i));
-    }
+    const dates = getWeekDates(weekStartKey);
     const startDate = dates[0];
+    const endDate = dates[6];
 
-    const weekSets = sets.filter((s) => s.date >= startDate && s.date <= todayKey);
+    const weekSets = sets.filter((s) => s.date >= startDate && s.date <= endDate);
     const activeDays = dates.filter((dk) => weekSets.some((s) => s.date === dk));
+    const wci = weeklyCheckins[weekStartKey] || {};
 
-    // Collect morning weights over the last 7 days
+    // Collect morning weights across Mon - Sun
     const bwEntries = dates
       .map((dk) => {
         const ci = checkins[dk];
@@ -1800,17 +1853,17 @@
 
     const lines = [];
     if (isZh) {
-      lines.push('以下是我最近 7 天的訓練紀錄與體感，幫我做一下這週的分析：');
+      lines.push(`以下是我這週（${startDate} 週一 ～ ${endDate} 週日）的訓練、空腹體重與 MyFitnessPal 飲食紀錄，幫我做一下週日總結分析：`);
       lines.push('');
-      lines.push('【本週總覽】');
-      lines.push(`- 區間：${startDate} ～ ${todayKey}`);
+      lines.push('【本週總覽（Mon – Sun）】');
+      lines.push(`- 區間：${startDate} ～ ${endDate}`);
       lines.push(`- 訓練目標：${settings.goal}`);
       lines.push(`- 訓練天數：${activeDays.length} 天｜總組數：${weekSets.length} 組`);
     } else {
-      lines.push('Below is my workout and check-in summary for the last 7 days, please help me review it:');
+      lines.push(`Below is my Sunday weekly summary (${startDate} Mon – ${endDate} Sun) with workouts, fasted weight, and MyFitnessPal nutrition — please help me review it:`);
       lines.push('');
-      lines.push('[7-DAY OVERVIEW]');
-      lines.push(`- Range: ${startDate} to ${todayKey}`);
+      lines.push('[WEEKLY OVERVIEW (MON – SUN)]');
+      lines.push(`- Range: ${startDate} to ${endDate}`);
       lines.push(`- Training Goal: ${settings.goal}`);
       lines.push(`- Training Days: ${activeDays.length} | Total Sets: ${weekSets.length}`);
     }
@@ -1861,6 +1914,16 @@
             : `- 7-Day Avg Nutrition (${macroDays.length} days): ${parts.join(' | ')}`
         );
       }
+    }
+
+    if (wci.recovery) {
+      lines.push(isZh ? `- 週日恢復／疲勞感受：${wci.recovery}` : `- Weekly Recovery / Fatigue: ${wci.recovery}`);
+    }
+    if (wci.adherence) {
+      lines.push(isZh ? `- 本週飲食達標度：${wci.adherence}` : `- Diet Adherence: ${wci.adherence}`);
+    }
+    if (wci.note && wci.note.trim()) {
+      lines.push(isZh ? `- 週日心得備註：${wci.note.trim()}` : `- Sunday Reflection: ${wci.note.trim()}`);
     }
 
     lines.push('');
@@ -1959,6 +2022,8 @@
     const isWeek = reviewScope === 'week';
     reviewDateNav.classList.toggle('hidden', isWeek);
     reviewCheckinCard.classList.toggle('hidden', isWeek);
+    if (reviewWeekNav) reviewWeekNav.classList.toggle('hidden', !isWeek);
+    if (reviewWeeklyCard) reviewWeeklyCard.classList.toggle('hidden', !isWeek);
 
     if (!isWeek) {
       const todayKey = getTodayKey();
@@ -2024,12 +2089,126 @@
       checkinNoteInput.value = ci.note || '';
       geminiSummaryMeta.textContent = 'Includes today’s sets, comparison vs last session & check-in';
     } else {
-      geminiSummaryMeta.textContent = 'Includes last 7 days of workouts, fasted weights & check-ins';
+      renderSundayWeeklyCard();
+      geminiSummaryMeta.textContent = 'Includes Mon–Sun workouts, MyFitnessPal 7-day macros, fasted weight & Sunday review';
     }
 
     geminiPromptPreview.textContent = isWeek
-      ? buildWeeklyPrompt()
+      ? buildWeeklyPrompt(reviewWeekStartKey)
       : buildSingleDayPrompt(reviewDateKey);
+  }
+
+  function renderSundayWeeklyCard() {
+    const currentWeekMonday = getMondayOfDateKey(getTodayKey());
+    const lastWeekMonday = shiftDateKey(currentWeekMonday, -7);
+    const dates = getWeekDates(reviewWeekStartKey);
+    const startDate = dates[0];
+    const endDate = dates[6];
+
+    if (reviewWeekStartKey === currentWeekMonday) {
+      reviewWeekLabel.textContent = 'This Week (Sun Review)';
+    } else if (reviewWeekStartKey === lastWeekMonday) {
+      reviewWeekLabel.textContent = 'Last Week';
+    } else {
+      reviewWeekLabel.textContent = `${formatShortDate(startDate)} – ${formatShortDate(endDate)}`;
+    }
+    reviewWeekSub.textContent = `Mon ${formatShortDate(startDate)} – Sun ${formatShortDate(endDate)}`;
+    reviewNextWeekBtn.disabled = reviewWeekStartKey >= currentWeekMonday;
+
+    // 4-Stat Weekly Overview
+    const weekSets = sets.filter((s) => s.date >= startDate && s.date <= endDate);
+    const trainedCount = dates.filter((dk) => weekSets.some((s) => s.date === dk)).length;
+
+    const macroDays = dates.map((dk) => checkins[dk]).filter((ci) => hasMacroData(ci));
+    const avgOf = (arr) =>
+      arr.length > 0 ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : null;
+
+    const calVals = macroDays
+      .map((ci) => ci.calories)
+      .filter((v) => v !== null && v !== '' && Number.isFinite(Number(v)))
+      .map(Number);
+    const proVals = macroDays
+      .map((ci) => ci.protein)
+      .filter((v) => v !== null && v !== '' && Number.isFinite(Number(v)))
+      .map(Number);
+    const bwVals = dates
+      .map((dk) => checkins[dk]?.bodyweight)
+      .filter((v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)))
+      .map(Number);
+
+    const avgCal = avgOf(calVals);
+    const avgPro = avgOf(proVals);
+    const avgBw =
+      bwVals.length > 0
+        ? Math.round((bwVals.reduce((a, b) => a + b, 0) / bwVals.length) * 10) / 10
+        : null;
+
+    weeklyStatsGrid.innerHTML = `
+      <div class="weekly-stat-box">
+        <div class="weekly-stat-val">${trainedCount}/7</div>
+        <div class="weekly-stat-lbl">Sessions</div>
+      </div>
+      <div class="weekly-stat-box">
+        <div class="weekly-stat-val">${avgCal !== null ? avgCal : '—'}</div>
+        <div class="weekly-stat-lbl">Avg kcal</div>
+      </div>
+      <div class="weekly-stat-box">
+        <div class="weekly-stat-val">${avgPro !== null ? `${avgPro}g` : '—'}</div>
+        <div class="weekly-stat-lbl">Avg Pro</div>
+      </div>
+      <div class="weekly-stat-box">
+        <div class="weekly-stat-val">${avgBw !== null ? formatWeight(avgBw) : '—'}</div>
+        <div class="weekly-stat-lbl">Avg ${escapeHtml(settings.unit)}</div>
+      </div>
+    `;
+
+    // Mon - Sun compact daily breakdown
+    const dayLabels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    weeklyDaysList.innerHTML = dates
+      .map((dk, idx) => {
+        const dSets = weekSets.filter((s) => s.date === dk);
+        const rName = (dayNames[dk] || '').trim();
+        const ci = checkins[dk];
+        const color = getColorForWorkoutDayName(rName);
+
+        let routineHtml = '<span class="weekly-day-routine rest">Rest</span>';
+        if (dSets.length > 0) {
+          const label = rName || `${dSets.length} ${dSets.length === 1 ? 'set' : 'sets'}`;
+          routineHtml = `<span class="weekly-day-routine"><span class="filter-pill-dot" style="background:${color.hex}"></span>${escapeHtml(label)}</span>`;
+        }
+
+        const rightParts = [];
+        const macroStr = formatCompactMacro(ci);
+        if (macroStr) rightParts.push(macroStr);
+        if (ci && ci.bodyweight !== null && ci.bodyweight !== '' && Number.isFinite(Number(ci.bodyweight))) {
+          rightParts.push(`${formatWeight(ci.bodyweight)}${ci.bodyweightUnit || settings.unit}`);
+        }
+        const rightText = rightParts.length > 0 ? rightParts.join(' · ') : '—';
+
+        return `
+          <div class="weekly-day-row ${idx === 6 ? 'is-sunday' : ''}" data-open-review-date="${dk}">
+            <div class="weekly-day-left">
+              <span class="weekly-day-tag">${dayLabels[idx]} ${formatShortDate(dk)}</span>
+              ${routineHtml}
+            </div>
+            <span class="weekly-day-right">${escapeHtml(rightText)}</span>
+          </div>
+        `;
+      })
+      .join('');
+
+    // Sunday Weekly Check-in fields
+    const wci = weeklyCheckins[reviewWeekStartKey] || {};
+    reviewWeeklyCard.querySelectorAll('[data-weekly-field]').forEach((group) => {
+      const field = group.dataset.weeklyField;
+      const val = wci[field] || '';
+      group.querySelectorAll('.opt-pill').forEach((btn) => {
+        const isSel = btn.dataset.val === val;
+        btn.classList.toggle('selected', isSel && val !== 'Need Deload' && val !== 'Off Track');
+        btn.classList.toggle('selected-warn', isSel && (val === 'Need Deload' || val === 'Off Track'));
+      });
+    });
+    weeklySundayNoteInput.value = wci.note || '';
   }
 
   async function copyTextToClipboard(text) {
@@ -2148,7 +2327,9 @@
 
   async function handleCopyForGemini(openAfter = false) {
     const promptText =
-      reviewScope === 'week' ? buildWeeklyPrompt() : buildSingleDayPrompt(reviewDateKey);
+      reviewScope === 'week'
+        ? buildWeeklyPrompt(reviewWeekStartKey)
+        : buildSingleDayPrompt(reviewDateKey);
     const copied = await copyTextToClipboard(promptText);
     if (copied) {
       showToast(openAfter ? 'Copied! Opening Gemini...' : 'Copied! Paste into Gemini');
@@ -3021,7 +3202,8 @@
       sets,
       templates,
       dayNames,
-      checkins
+      checkins,
+      weeklyCheckins
     };
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
@@ -3122,6 +3304,20 @@
           saveCheckins();
         }
 
+        // Also import weekly Sunday check-ins if present
+        if (
+          parsed.weeklyCheckins &&
+          typeof parsed.weeklyCheckins === 'object' &&
+          !Array.isArray(parsed.weeklyCheckins)
+        ) {
+          for (const [wk, wci] of Object.entries(parsed.weeklyCheckins)) {
+            if (wci && typeof wci === 'object' && !weeklyCheckins[wk]) {
+              weeklyCheckins[wk] = wci;
+            }
+          }
+          saveWeeklyCheckins();
+        }
+
         backupModal.classList.add('hidden');
         refreshActiveView();
         showToast(`Imported ${added} ${added === 1 ? 'set' : 'sets'}`);
@@ -3142,11 +3338,13 @@
     templates = [];
     dayNames = {};
     checkins = {};
+    weeklyCheckins = {};
     activePlan = null;
     saveSets();
     saveTemplates();
     saveDayNames();
     saveCheckins();
+    saveWeeklyCheckins();
     saveActivePlan();
     backupModal.classList.add('hidden');
     refreshActiveView();
@@ -3473,6 +3671,43 @@
         reviewDateKey = shiftDateKey(reviewDateKey, 1);
         renderReviewView();
       }
+    });
+
+    reviewPrevWeekBtn.addEventListener('click', () => {
+      reviewWeekStartKey = shiftDateKey(reviewWeekStartKey, -7);
+      renderReviewView();
+    });
+
+    reviewNextWeekBtn.addEventListener('click', () => {
+      const currentWeekMonday = getMondayOfDateKey(getTodayKey());
+      if (reviewWeekStartKey < currentWeekMonday) {
+        reviewWeekStartKey = shiftDateKey(reviewWeekStartKey, 7);
+        renderReviewView();
+      }
+    });
+
+    if (weeklyMfpCsvInput) {
+      weeklyMfpCsvInput.addEventListener('change', (e) =>
+        handleMfpCsvImport(e.target.files?.[0], weeklyMfpCsvInput)
+      );
+    }
+
+    reviewWeeklyCard.addEventListener('click', (e) => {
+      const optBtn = e.target.closest('[data-weekly-field] .opt-pill');
+      if (!optBtn) return;
+      const field = optBtn.closest('[data-weekly-field]').dataset.weeklyField;
+      const val = optBtn.dataset.val;
+      const wci = getOrCreateWeeklyCheckin(reviewWeekStartKey);
+      wci[field] = wci[field] === val ? '' : val;
+      saveWeeklyCheckins();
+      renderReviewView();
+    });
+
+    weeklySundayNoteInput.addEventListener('input', () => {
+      const wci = getOrCreateWeeklyCheckin(reviewWeekStartKey);
+      wci.note = weeklySundayNoteInput.value;
+      saveWeeklyCheckins();
+      geminiPromptPreview.textContent = buildWeeklyPrompt(reviewWeekStartKey);
     });
 
     reviewGoalPills.addEventListener('click', (e) => {

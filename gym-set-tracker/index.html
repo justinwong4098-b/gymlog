@@ -15,7 +15,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=2.3" />
+  <link rel="stylesheet" href="styles.css?v=2.4" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -24,7 +24,7 @@
       <div class="header-left">
         <div class="title-row">
           <h1 class="app-title" id="header-title">Today</h1>
-          <span class="version-badge" id="app-version-badge">v2.3</span>
+          <span class="version-badge" id="app-version-badge">v2.4</span>
         </div>
         <p class="app-subtitle" id="header-subtitle"></p>
       </div>
@@ -201,7 +201,7 @@
           <div class="review-mode-bar">
             <div class="segmented-control two-seg" id="review-scope-control" role="radiogroup" aria-label="Review scope">
               <button type="button" class="seg-btn active" data-scope="day" role="radio" aria-checked="true">Single Day</button>
-              <button type="button" class="seg-btn" data-scope="week" role="radio" aria-checked="false">Last 7 Days</button>
+              <button type="button" class="seg-btn" data-scope="week" role="radio" aria-checked="false">Weekly (Sun)</button>
             </div>
           </div>
 
@@ -212,6 +212,15 @@
               <span class="review-date-sub" id="review-date-sub"></span>
             </div>
             <button type="button" class="icon-btn small-icon" id="review-next-day-btn" aria-label="Next day">›</button>
+          </div>
+
+          <div class="review-date-nav hidden" id="review-week-nav">
+            <button type="button" class="icon-btn small-icon" id="review-prev-week-btn" aria-label="Previous week">‹</button>
+            <div class="review-date-center">
+              <span class="review-date-label" id="review-week-label">This Week</span>
+              <span class="review-date-sub" id="review-week-sub"></span>
+            </div>
+            <button type="button" class="icon-btn small-icon" id="review-next-week-btn" aria-label="Next week">›</button>
           </div>
 
           <div class="field-group">
@@ -358,6 +367,53 @@
               class="text-input"
               maxlength="240"
               placeholder="e.g. felt strong on bench, shorter rest, tight shoulder"
+            />
+          </div>
+        </div>
+
+        <!-- Sunday Weekly Summary & Check-In (Visible in Weekly mode) -->
+        <div class="card weekly-card hidden" id="review-weekly-card">
+          <div class="checkin-header">
+            <div>
+              <h2 class="section-title">Sunday Weekly Check-In</h2>
+              <span class="section-meta">Mon – Sun overview &amp; 7-day MyFitnessPal</span>
+            </div>
+            <label class="secondary-btn small file-btn">
+              Import MFP CSV
+              <input type="file" id="weekly-mfp-csv-input" accept=".csv,text/csv" hidden />
+            </label>
+          </div>
+
+          <div class="weekly-stats-grid" id="weekly-stats-grid"></div>
+          <div class="weekly-days-list" id="weekly-days-list"></div>
+
+          <div class="field-group">
+            <span class="field-label">Weekly Recovery / Fatigue</span>
+            <div class="option-pills" data-weekly-field="recovery">
+              <button type="button" class="opt-pill" data-val="Fresh">Fresh</button>
+              <button type="button" class="opt-pill" data-val="Good">Good</button>
+              <button type="button" class="opt-pill" data-val="Building Up">Building Up</button>
+              <button type="button" class="opt-pill" data-val="Need Deload">Need Deload</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <span class="field-label">Diet Adherence</span>
+            <div class="option-pills" data-weekly-field="adherence">
+              <button type="button" class="opt-pill" data-val="On Track">On Track</button>
+              <button type="button" class="opt-pill" data-val="Mostly Good">Mostly Good</button>
+              <button type="button" class="opt-pill" data-val="Off Track">Off Track</button>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label for="weekly-sunday-note" class="field-label">Sunday Reflection <span class="optional-tag">optional</span></label>
+            <input
+              type="text"
+              id="weekly-sunday-note"
+              class="text-input"
+              maxlength="240"
+              placeholder="e.g. strength trending up, sleep dipped mid-week, ready to push next week"
             />
           </div>
         </div>
@@ -615,7 +671,7 @@
         <div class="setting-row">
           <div>
             <div class="setting-label">App Updates</div>
-            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.3</span></div>
+            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.4</span></div>
           </div>
           <button type="button" id="check-update-btn" class="secondary-btn">Check Now</button>
         </div>
@@ -661,7 +717,7 @@
           <button type="button" id="clear-all-btn" class="danger-btn small">Clear</button>
         </div>
       </div>
-      <p class="storage-note">IronLog <span id="settings-version-text">v2.3</span> · Stored privately on your iPhone, 100% offline.</p>
+      <p class="storage-note">IronLog <span id="settings-version-text">v2.4</span> · Stored privately on your iPhone, 100% offline.</p>
     </div>
   </div>
 
@@ -677,6 +733,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=2.3"></script>
+  <script src="app.js?v=2.4"></script>
 </body>
 </html>
