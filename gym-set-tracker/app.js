@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v1.6';
+  const APP_VERSION = 'v1.9';
   const STORAGE_KEY = 'ironlog_sets_v1';
   const SETTINGS_KEY = 'ironlog_settings_v1';
   const TEMPLATES_KEY = 'ironlog_templates_v1';
@@ -92,6 +92,7 @@
   const reviewGoalPills = document.getElementById('review-goal-pills');
   const reviewCheckinCard = document.getElementById('review-checkin-card');
   const checkinBodyweightInput = document.getElementById('checkin-bodyweight');
+  const pasteBwBtn = document.getElementById('paste-bw-btn');
   const checkinBwRef = document.getElementById('checkin-bw-ref');
   const checkinJointsPills = document.getElementById('checkin-joints-pills');
   const checkinNoteInput = document.getElementById('checkin-note');
@@ -1272,15 +1273,24 @@
     const ci = checkins[dateKey] || {};
     const prevBw = getPreviousBodyweightEntry(dateKey);
 
+    const isToday = dateKey === getTodayKey();
     const lines = [];
     if (isZh) {
-      lines.push('請擔任我的專業重訓與肌肥大教練，根據以下訓練紀錄與體感回饋，用繁體中文幫我分析並給出具體可執行的建議。');
+      lines.push(
+        isToday
+          ? '以下是今天的訓練紀錄與體感，幫我分析一下：'
+          : `以下是 ${dateKey} 的訓練紀錄與體感，幫我分析一下：`
+      );
       lines.push('');
       lines.push('【基本資訊】');
       lines.push(`- 日期：${dateKey}${dayName ? `（課表：${dayName}）` : ''}`);
       lines.push(`- 訓練目標：${settings.goal}`);
     } else {
-      lines.push('Please act as my strength & hypertrophy coach. Analyze my workout log and daily check-in below, and give me concrete, actionable feedback.');
+      lines.push(
+        isToday
+          ? "Below is today's workout and check-in, please help me analyze it:"
+          : `Below is my workout and check-in for ${dateKey}, please help me analyze it:`
+      );
       lines.push('');
       lines.push('[SESSION CONTEXT]');
       lines.push(`- Date: ${dateKey}${dayName ? ` (Routine: ${dayName})` : ''}`);
@@ -1397,17 +1407,13 @@
 
     lines.push('');
     if (isZh) {
-      lines.push('【請幫我分析以下 4 點】');
-      lines.push('1. 本次表現與進步評估（相較上次是否有漸進超負荷？Top Set 與 Backoff 搭配是否合理？）');
-      lines.push('2. 空腹體重、睡眠、練前咖啡/碳水與疲勞狀態對今天表現的影響');
-      lines.push('3. 疲勞累積或關節不適的風險提醒與恢復建議');
-      lines.push(`4. 下一次練${dayName ? `「${dayName}」` : '同課表'}時，每個動作具體建議的重量、次數或組數調整`);
+      lines.push(
+        `幫我看一下這次的進步與恢復狀況，以及下次練${dayName ? `「${dayName}」` : '這套課表'}的重量／次數建議。`
+      );
     } else {
-      lines.push('[PLEASE ANALYZE]');
-      lines.push('1. Performance & progressive overload vs last session (and Top Set vs Backoff structure)');
-      lines.push('2. How morning fasted weight, sleep, pre-workout caffeine/carbs, and fatigue affected today');
-      lines.push('3. Any recovery, fatigue, or joint discomfort red flags');
-      lines.push(`4. Concrete weight, rep, and set targets for my next ${dayName ? `"${dayName}" ` : ''}session`);
+      lines.push(
+        `Please review my progress & recovery today, and suggest weight/rep adjustments for my next ${dayName ? `"${dayName}" ` : ''}session.`
+      );
     }
 
     return lines.join('\n');
@@ -1438,14 +1444,14 @@
 
     const lines = [];
     if (isZh) {
-      lines.push('請擔任我的專業重訓與肌肥大教練，根據我最近 7 天的訓練紀錄、空腹體重變化與體感回饋，用繁體中文幫我做週總結與下週調整建議。');
+      lines.push('以下是我最近 7 天的訓練紀錄與體感，幫我做一下這週的分析：');
       lines.push('');
       lines.push('【本週總覽】');
       lines.push(`- 區間：${startDate} ～ ${todayKey}`);
       lines.push(`- 訓練目標：${settings.goal}`);
       lines.push(`- 訓練天數：${activeDays.length} 天｜總組數：${weekSets.length} 組`);
     } else {
-      lines.push('Please act as my strength & hypertrophy coach. Review my last 7 days of training, morning fasted weight trend, and daily recovery check-ins, and advise on next week.');
+      lines.push('Below is my workout and check-in summary for the last 7 days, please help me review it:');
       lines.push('');
       lines.push('[7-DAY OVERVIEW]');
       lines.push(`- Range: ${startDate} to ${todayKey}`);
@@ -1536,17 +1542,9 @@
 
     lines.push('');
     if (isZh) {
-      lines.push('【請幫我做本週總結】');
-      lines.push('1. 整體訓練量分配、強度與漸進趨勢評估');
-      lines.push('2. 空腹體重變化、睡眠、練前飲食/咖啡與疲勞恢復狀況分析');
-      lines.push('3. 是否有過度疲勞、關節風險或需要安排減量週（Deload）的跡象');
-      lines.push('4. 下週的訓練與恢復調整重點建議');
+      lines.push('幫我看一下這週的訓練量、體重與疲勞恢復狀況，以及下週該怎麼調整。');
     } else {
-      lines.push('[PLEASE REVIEW MY WEEK]');
-      lines.push('1. Weekly volume distribution, intensity, and progression trend');
-      lines.push('2. Morning weight trend, sleep, pre-workout fueling, and recovery');
-      lines.push('3. Signs of cumulative fatigue, joint stress, or need for a deload');
-      lines.push('4. Key adjustments to focus on next week');
+      lines.push('Please review my weekly volume, weight trend, and recovery, and let me know what to adjust next week.');
     }
 
     return lines.join('\n');
@@ -1651,6 +1649,86 @@
       return ok;
     } catch {
       return false;
+    }
+  }
+
+  function parseWeightText(rawText) {
+    if (!rawText) return null;
+    const text = String(rawText).trim();
+    const numMatch = text.match(/(\d+(?:[.,]\d+)?)/);
+    if (!numMatch) return null;
+    const value = parseFloat(numMatch[1].replace(',', '.'));
+    if (!Number.isFinite(value) || value <= 0 || value > 500) return null;
+    const lower = text.toLowerCase();
+    let detectedUnit = null;
+    if (/\blb\b|\blbs\b|磅/.test(lower)) detectedUnit = 'lb';
+    else if (/\bkg\b|公斤/.test(lower)) detectedUnit = 'kg';
+    return {
+      value: Math.round(value * 10) / 10,
+      unit: detectedUnit
+    };
+  }
+
+  async function handlePasteBodyweight() {
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+      checkinBodyweightInput.focus();
+      showToast('Tap input and paste manually');
+      return;
+    }
+    try {
+      const text = await navigator.clipboard.readText();
+      const parsed = parseWeightText(text);
+      if (!parsed) {
+        showToast('No weight number found in clipboard');
+        return;
+      }
+      const ci = getOrCreateCheckin(reviewDateKey);
+      ci.bodyweight = parsed.value;
+      ci.bodyweightUnit = parsed.unit || settings.unit;
+      saveCheckins();
+      renderReviewView();
+      showToast(`Morning weight: ${formatWeight(parsed.value)} ${ci.bodyweightUnit}`);
+    } catch {
+      checkinBodyweightInput.focus();
+      showToast('Clipboard blocked — paste into box');
+    }
+  }
+
+  function applyUrlSyncParams() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const rawBw = params.get('bw');
+      const targetTab = params.get('tab');
+      let syncedMessage = '';
+
+      if (rawBw !== null) {
+        const parsed = parseWeightText(rawBw);
+        if (parsed) {
+          const todayKey = getTodayKey();
+          const unitParam = (params.get('unit') || '').toLowerCase();
+          const finalUnit =
+            unitParam === 'lb' || unitParam === 'kg'
+              ? unitParam
+              : parsed.unit || settings.unit;
+          const ci = getOrCreateCheckin(todayKey);
+          ci.bodyweight = parsed.value;
+          ci.bodyweightUnit = finalUnit;
+          saveCheckins();
+          reviewDateKey = todayKey;
+          syncedMessage = `Synced weight: ${formatWeight(parsed.value)} ${finalUnit}`;
+        }
+        // Clean URL query params so reload won't re-apply stale values
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+
+      if (targetTab && ['log', 'templates', 'review', 'history', 'progress'].includes(targetTab)) {
+        switchTab(targetTab);
+      }
+      if (syncedMessage) {
+        showToast(syncedMessage);
+      }
+    } catch {
+      // Ignore malformed URL params
     }
   }
 
@@ -2528,6 +2606,9 @@
       saveCheckins();
       geminiPromptPreview.textContent = buildSingleDayPrompt(reviewDateKey);
     });
+    if (pasteBwBtn) {
+      pasteBwBtn.addEventListener('click', handlePasteBodyweight);
+    }
 
     reviewCheckinCard.addEventListener('click', (e) => {
       const jointBtn = e.target.closest('[data-joint]');
@@ -2739,6 +2820,7 @@
     bindEvents();
     updateHeader();
     renderLogView();
+    applyUrlSyncParams();
     registerServiceWorker();
   }
 

@@ -15,7 +15,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=1.6" />
+  <link rel="stylesheet" href="styles.css?v=1.9" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -24,7 +24,7 @@
       <div class="header-left">
         <div class="title-row">
           <h1 class="app-title" id="header-title">Today</h1>
-          <span class="version-badge" id="app-version-badge">v1.6</span>
+          <span class="version-badge" id="app-version-badge">v1.9</span>
         </div>
         <p class="app-subtitle" id="header-subtitle"></p>
       </div>
@@ -227,22 +227,27 @@
               <label for="checkin-bodyweight" class="field-label">Morning Weight (<span class="dynamic-unit">kg</span>) <span class="optional-tag">fasted</span></label>
               <span class="section-meta" id="checkin-bw-ref"></span>
             </div>
-            <input
-              type="number"
-              id="checkin-bodyweight"
-              class="text-input"
-              inputmode="decimal"
-              step="0.1"
-              min="0"
-              placeholder="Before eating or drinking"
-            />
+            <div class="tpl-add-row">
+              <input
+                type="number"
+                id="checkin-bodyweight"
+                class="text-input"
+                inputmode="decimal"
+                step="0.1"
+                min="0"
+                placeholder="Before eating or drinking"
+              />
+              <button type="button" id="paste-bw-btn" class="secondary-btn">Paste</button>
+            </div>
           </div>
 
           <div class="field-group">
             <span class="field-label">Pre-Workout Caffeine</span>
             <div class="option-pills" data-checkin-field="caffeine">
               <button type="button" class="opt-pill" data-val="None">None</button>
-              <button type="button" class="opt-pill" data-val="Coffee / Tea">Coffee / Tea</button>
+              <button type="button" class="opt-pill" data-val="Coffee">Coffee</button>
+              <button type="button" class="opt-pill" data-val="Monster">Monster</button>
+              <button type="button" class="opt-pill" data-val="Red Bull">Red Bull</button>
               <button type="button" class="opt-pill" data-val="Pre-Workout">Pre-Workout</button>
             </div>
           </div>
@@ -531,7 +536,7 @@
         <div class="setting-row">
           <div>
             <div class="setting-label">App Updates</div>
-            <div class="setting-desc">Current version: <span id="settings-version-inline">v1.6</span></div>
+            <div class="setting-desc">Current version: <span id="settings-version-inline">v1.9</span></div>
           </div>
           <button type="button" id="check-update-btn" class="secondary-btn">Check Now</button>
         </div>
@@ -567,13 +572,13 @@
           <button type="button" id="clear-all-btn" class="danger-btn small">Clear</button>
         </div>
       </div>
-      <p class="storage-note">IronLog <span id="settings-version-text">v1.6</span> · Stored privately on your iPhone, 100% offline.</p>
+      <p class="storage-note">IronLog <span id="settings-version-text">v1.9</span> · Stored privately on your iPhone, 100% offline.</p>
     </div>
   </div>
 
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=1.6"></script>
+  <script src="app.js?v=1.9"></script>
 </body>
 </html>
