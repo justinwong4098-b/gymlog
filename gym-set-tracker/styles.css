@@ -1905,6 +1905,66 @@ body {
   margin-top: 2px;
 }
 
+.mfp-upload-link {
+  color: var(--backoff-color);
+  cursor: pointer;
+}
+
+.macro-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.macro-box {
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 4px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  transition: border-color 0.14s ease;
+}
+
+.macro-box:focus-within {
+  border-color: var(--text);
+}
+
+.macro-input {
+  width: 100%;
+  min-width: 0;
+  appearance: none;
+  -moz-appearance: textfield;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 700;
+  text-align: center;
+  padding: 0;
+  outline: none;
+}
+
+.macro-input::placeholder {
+  color: var(--text-muted);
+}
+
+.macro-input::-webkit-inner-spin-button,
+.macro-input::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.macro-unit {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+}
+
 /* Update / Reboot Overlay */
 .update-overlay {
   position: fixed;

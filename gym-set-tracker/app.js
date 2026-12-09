@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v2.2';
+  const APP_VERSION = 'v2.3';
   const STORAGE_KEY = 'ironlog_sets_v1';
   const SETTINGS_KEY = 'ironlog_settings_v1';
   const TEMPLATES_KEY = 'ironlog_templates_v1';
@@ -102,6 +102,12 @@
   const checkinBodyweightInput = document.getElementById('checkin-bodyweight');
   const pasteBwBtn = document.getElementById('paste-bw-btn');
   const checkinBwRef = document.getElementById('checkin-bw-ref');
+  const mfpCsvInput = document.getElementById('mfp-csv-input');
+  const settingsMfpCsvInput = document.getElementById('settings-mfp-csv-input');
+  const checkinCaloriesInput = document.getElementById('checkin-calories');
+  const checkinProteinInput = document.getElementById('checkin-protein');
+  const checkinCarbsGInput = document.getElementById('checkin-carbs-g');
+  const checkinFatInput = document.getElementById('checkin-fat');
   const checkinJointsPills = document.getElementById('checkin-joints-pills');
   const checkinNoteInput = document.getElementById('checkin-note');
   const promptLangBtn = document.getElementById('prompt-lang-btn');
@@ -1364,6 +1370,10 @@
       checkins[dateKey] = {
         bodyweight: null,
         bodyweightUnit: settings.unit,
+        calories: null,
+        protein: null,
+        carbsG: null,
+        fat: null,
         caffeine: '',
         carbs: '',
         fatigue: '',
@@ -1375,6 +1385,201 @@
       };
     }
     return checkins[dateKey];
+  }
+
+  function hasMacroData(ci) {
+    if (!ci) return false;
+    return [ci.calories, ci.protein, ci.carbsG, ci.fat].some(
+      (v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v))
+    );
+  }
+
+  function formatMacroLine(ci, isZh) {
+    if (!hasMacroData(ci)) return '';
+    const parts = [];
+    if (Number.isFinite(Number(ci.calories)) && ci.calories !== null && ci.calories !== '') {
+      parts.push(`${Math.round(Number(ci.calories))} kcal`);
+    }
+    if (Number.isFinite(Number(ci.protein)) && ci.protein !== null && ci.protein !== '') {
+      parts.push(isZh ? `蛋白質 ${formatWeight(ci.protein)}g` : `P ${formatWeight(ci.protein)}g`);
+    }
+    if (Number.isFinite(Number(ci.carbsG)) && ci.carbsG !== null && ci.carbsG !== '') {
+      parts.push(isZh ? `碳水 ${formatWeight(ci.carbsG)}g` : `C ${formatWeight(ci.carbsG)}g`);
+    }
+    if (Number.isFinite(Number(ci.fat)) && ci.fat !== null && ci.fat !== '') {
+      parts.push(isZh ? `脂肪 ${formatWeight(ci.fat)}g` : `F ${formatWeight(ci.fat)}g`);
+    }
+    return parts.join(' | ');
+  }
+
+  function formatCompactMacro(ci) {
+    if (!hasMacroData(ci)) return '';
+    const bits = [];
+    if (Number.isFinite(Number(ci.calories)) && ci.calories !== null && ci.calories !== '') {
+      bits.push(`${Math.round(Number(ci.calories))}kcal`);
+    }
+    const pcf = [];
+    if (Number.isFinite(Number(ci.protein)) && ci.protein !== null && ci.protein !== '') {
+      pcf.push(`P${Math.round(Number(ci.protein))}`);
+    }
+    if (Number.isFinite(Number(ci.carbsG)) && ci.carbsG !== null && ci.carbsG !== '') {
+      pcf.push(`C${Math.round(Number(ci.carbsG))}`);
+    }
+    if (Number.isFinite(Number(ci.fat)) && ci.fat !== null && ci.fat !== '') {
+      pcf.push(`F${Math.round(Number(ci.fat))}`);
+    }
+    if (pcf.length > 0) bits.push(`(${pcf.join('/')})`);
+    return bits.join(' ');
+  }
+
+  // --- MyFitnessPal Premium CSV Parser ---
+  function parseCsvLine(line) {
+    const out = [];
+    let cur = '';
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (inQuotes) {
+        if (ch === '"' && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else if (ch === '"') {
+          inQuotes = false;
+        } else {
+          cur += ch;
+        }
+      } else {
+        if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === ',') {
+          out.push(cur.trim());
+          cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+    }
+    out.push(cur.trim());
+    return out;
+  }
+
+  function normalizeCsvDate(raw) {
+    if (!raw) return null;
+    const s = raw.trim();
+    // YYYY-MM-DD or YYYY/M/D
+    let m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+    if (m) {
+      return `${m[1]}-${String(Number(m[2])).padStart(2, '0')}-${String(Number(m[3])).padStart(2, '0')}`;
+    }
+    // M/D/YYYY or MM/DD/YYYY (US MFP format)
+    m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (m) {
+      return `${m[3]}-${String(Number(m[1])).padStart(2, '0')}-${String(Number(m[2])).padStart(2, '0')}`;
+    }
+    const dt = new Date(s);
+    if (!Number.isNaN(dt.getTime())) {
+      return getTodayKey(dt);
+    }
+    return null;
+  }
+
+  function parseCsvNum(raw) {
+    if (raw === undefined || raw === null) return 0;
+    const cleaned = String(raw).replace(/,/g, '').trim();
+    const n = parseFloat(cleaned);
+    return Number.isFinite(n) ? n : 0;
+  }
+
+  function handleMfpCsvImport(file, inputEl) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const text = String(reader.result || '').replace(/^\uFEFF/, '');
+        const rawLines = text
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .filter(Boolean);
+        if (rawLines.length < 2) throw new Error('Empty CSV');
+
+        const headers = parseCsvLine(rawLines[0]).map((h) => h.toLowerCase());
+        const dateIdx = headers.findIndex((h) => h === 'date' || h.startsWith('date'));
+        if (dateIdx === -1) throw new Error('No Date column');
+
+        const calIdx = headers.findIndex((h) => h === 'calories' || h.startsWith('calories'));
+        const proteinIdx = headers.findIndex((h) => h.startsWith('protein'));
+        const carbsIdx = headers.findIndex((h) => h.startsWith('carbohydrate') || h.startsWith('carbs'));
+        // Exact match for total fat (avoid saturated/polyunsaturated/monounsaturated/trans fat)
+        const fatIdx = headers.findIndex((h) => h === 'fat (g)' || h === 'fat');
+        const weightIdx = headers.findIndex((h) => h === 'weight' || h.startsWith('weight'));
+
+        const isNutritionCsv = calIdx !== -1 || proteinIdx !== -1 || carbsIdx !== -1 || fatIdx !== -1;
+        const isWeightCsv = !isNutritionCsv && weightIdx !== -1;
+
+        if (!isNutritionCsv && !isWeightCsv) {
+          throw new Error('Unrecognized MFP CSV format');
+        }
+
+        if (isNutritionCsv) {
+          // MFP Nutrition-Summary CSV has one row per meal; sum all meals per date
+          const dailyTotals = new Map();
+          for (let i = 1; i < rawLines.length; i++) {
+            const cols = parseCsvLine(rawLines[i]);
+            const dk = normalizeCsvDate(cols[dateIdx]);
+            if (!dk) continue;
+            if (!dailyTotals.has(dk)) {
+              dailyTotals.set(dk, { calories: 0, protein: 0, carbsG: 0, fat: 0 });
+            }
+            const t = dailyTotals.get(dk);
+            if (calIdx !== -1) t.calories += parseCsvNum(cols[calIdx]);
+            if (proteinIdx !== -1) t.protein += parseCsvNum(cols[proteinIdx]);
+            if (carbsIdx !== -1) t.carbsG += parseCsvNum(cols[carbsIdx]);
+            if (fatIdx !== -1) t.fat += parseCsvNum(cols[fatIdx]);
+          }
+
+          let importedDays = 0;
+          for (const [dk, t] of dailyTotals.entries()) {
+            const ci = getOrCreateCheckin(dk);
+            ci.calories = Math.round(t.calories);
+            ci.protein = Math.round(t.protein);
+            ci.carbsG = Math.round(t.carbsG);
+            ci.fat = Math.round(t.fat);
+            importedDays++;
+          }
+
+          if (importedDays === 0) throw new Error('No valid rows');
+          saveCheckins();
+          backupModal.classList.add('hidden');
+          refreshActiveView();
+          showToast(`Imported MFP nutrition (${importedDays} ${importedDays === 1 ? 'day' : 'days'})`);
+          return;
+        }
+
+        if (isWeightCsv) {
+          let importedDays = 0;
+          for (let i = 1; i < rawLines.length; i++) {
+            const cols = parseCsvLine(rawLines[i]);
+            const dk = normalizeCsvDate(cols[dateIdx]);
+            const w = parseCsvNum(cols[weightIdx]);
+            if (!dk || w <= 0) continue;
+            const ci = getOrCreateCheckin(dk);
+            ci.bodyweight = Math.round(w * 10) / 10;
+            ci.bodyweightUnit = settings.unit;
+            importedDays++;
+          }
+          if (importedDays === 0) throw new Error('No valid weight rows');
+          saveCheckins();
+          backupModal.classList.add('hidden');
+          refreshActiveView();
+          showToast(`Imported MFP weight (${importedDays} ${importedDays === 1 ? 'day' : 'days'})`);
+        }
+      } catch {
+        showToast('Invalid MFP CSV — use Nutrition or Measurement CSV');
+      } finally {
+        if (inputEl) inputEl.value = '';
+      }
+    };
+    reader.readAsText(file);
   }
 
   function getPreviousBodyweightEntry(beforeDateKey) {
@@ -1463,6 +1668,10 @@
       );
     }
 
+    const macroLine = formatMacroLine(ci, isZh);
+    if (macroLine) {
+      lines.push(isZh ? `- 當日飲食營養（MyFitnessPal）：${macroLine}` : `- Daily Nutrition (MyFitnessPal): ${macroLine}`);
+    }
     if (ci.caffeine) {
       lines.push(isZh ? `- 練前咖啡 / 提神：${ci.caffeine}` : `- Pre-Workout Caffeine: ${ci.caffeine}`);
     }
@@ -1622,6 +1831,38 @@
       );
     }
 
+    // Collect 7-day nutrition averages if any days have macro data
+    const macroDays = dates
+      .map((dk) => checkins[dk])
+      .filter((ci) => hasMacroData(ci));
+
+    if (macroDays.length > 0) {
+      const avgField = (field) => {
+        const vals = macroDays
+          .map((ci) => ci[field])
+          .filter((v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)))
+          .map(Number);
+        if (vals.length === 0) return null;
+        return Math.round(vals.reduce((a, b) => a + b, 0) / vals.length);
+      };
+      const avgCal = avgField('calories');
+      const avgP = avgField('protein');
+      const avgC = avgField('carbsG');
+      const avgF = avgField('fat');
+      const parts = [];
+      if (avgCal !== null) parts.push(`${avgCal} kcal`);
+      if (avgP !== null) parts.push(isZh ? `蛋白質 ${avgP}g` : `P ${avgP}g`);
+      if (avgC !== null) parts.push(isZh ? `碳水 ${avgC}g` : `C ${avgC}g`);
+      if (avgF !== null) parts.push(isZh ? `脂肪 ${avgF}g` : `F ${avgF}g`);
+      if (parts.length > 0) {
+        lines.push(
+          isZh
+            ? `- 7 日平均飲食（共 ${macroDays.length} 天）：${parts.join(' | ')}`
+            : `- 7-Day Avg Nutrition (${macroDays.length} days): ${parts.join(' | ')}`
+        );
+      }
+    }
+
     lines.push('');
     lines.push(isZh ? '【逐日紀錄】' : '[DAY-BY-DAY LOG]');
 
@@ -1644,6 +1885,8 @@
         if (ci.bodyweight !== null && ci.bodyweight !== '' && Number.isFinite(Number(ci.bodyweight))) {
           metaParts.push(`BW ${formatWeight(ci.bodyweight)}${ci.bodyweightUnit || settings.unit}`);
         }
+        const compactMacro = formatCompactMacro(ci);
+        if (compactMacro) metaParts.push(compactMacro);
         if (ci.caffeine) metaParts.push(`Caffeine: ${ci.caffeine}`);
         if (ci.carbs) metaParts.push(`Carbs: ${ci.carbs}`);
         if (ci.sleep) metaParts.push(`Sleep: ${ci.sleep}`);
@@ -1737,6 +1980,22 @@
       checkinBodyweightInput.value =
         ci.bodyweight !== null && ci.bodyweight !== undefined && ci.bodyweight !== ''
           ? String(ci.bodyweight)
+          : '';
+      checkinCaloriesInput.value =
+        ci.calories !== null && ci.calories !== undefined && ci.calories !== ''
+          ? String(ci.calories)
+          : '';
+      checkinProteinInput.value =
+        ci.protein !== null && ci.protein !== undefined && ci.protein !== ''
+          ? String(ci.protein)
+          : '';
+      checkinCarbsGInput.value =
+        ci.carbsG !== null && ci.carbsG !== undefined && ci.carbsG !== ''
+          ? String(ci.carbsG)
+          : '';
+      checkinFatInput.value =
+        ci.fat !== null && ci.fat !== undefined && ci.fat !== ''
+          ? String(ci.fat)
           : '';
 
       const prevBw = getPreviousBodyweightEntry(reviewDateKey);
@@ -2036,6 +2295,8 @@
           if (ci.bodyweight !== null && ci.bodyweight !== '' && Number.isFinite(Number(ci.bodyweight))) {
             parts.push(`BW ${formatWeight(ci.bodyweight)}${ci.bodyweightUnit || settings.unit}`);
           }
+          const compactMacro = formatCompactMacro(ci);
+          if (compactMacro) parts.push(compactMacro);
           if (ci.caffeine && ci.caffeine !== 'None') parts.push(ci.caffeine);
           if (ci.fatigue) parts.push(ci.fatigue);
           if (ci.sleep) parts.push(`Sleep: ${ci.sleep}`);
@@ -2456,6 +2717,8 @@
     if (ci) {
       const ciParts = [];
       if (hasBw) ciParts.push(`Morning BW: ${formatWeight(ci.bodyweight)} ${ci.bodyweightUnit || settings.unit}`);
+      const compactMacro = formatCompactMacro(ci);
+      if (compactMacro) ciParts.push(compactMacro);
       if (ci.caffeine && ci.caffeine !== 'None') ciParts.push(ci.caffeine);
       if (ci.fatigue) ciParts.push(`Energy: ${ci.fatigue}`);
       if (ci.sleep) ciParts.push(`Sleep: ${ci.sleep}`);
@@ -3230,6 +3493,30 @@
     });
     if (pasteBwBtn) {
       pasteBwBtn.addEventListener('click', handlePasteBodyweight);
+    }
+
+    const bindMacroInput = (el, field) => {
+      if (!el) return;
+      el.addEventListener('input', () => {
+        const ci = getOrCreateCheckin(reviewDateKey);
+        const raw = el.value.trim();
+        ci[field] = raw === '' ? null : parseFloat(raw);
+        saveCheckins();
+        geminiPromptPreview.textContent = buildSingleDayPrompt(reviewDateKey);
+      });
+    };
+    bindMacroInput(checkinCaloriesInput, 'calories');
+    bindMacroInput(checkinProteinInput, 'protein');
+    bindMacroInput(checkinCarbsGInput, 'carbsG');
+    bindMacroInput(checkinFatInput, 'fat');
+
+    if (mfpCsvInput) {
+      mfpCsvInput.addEventListener('change', (e) => handleMfpCsvImport(e.target.files?.[0], mfpCsvInput));
+    }
+    if (settingsMfpCsvInput) {
+      settingsMfpCsvInput.addEventListener('change', (e) =>
+        handleMfpCsvImport(e.target.files?.[0], settingsMfpCsvInput)
+      );
     }
 
     reviewCheckinCard.addEventListener('click', (e) => {
