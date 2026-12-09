@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v2.4';
+  const APP_VERSION = 'v2.5';
   const STORAGE_KEY = 'ironlog_sets_v1';
   const SETTINGS_KEY = 'ironlog_settings_v1';
   const TEMPLATES_KEY = 'ironlog_templates_v1';
@@ -115,7 +115,8 @@
   const checkinBodyweightInput = document.getElementById('checkin-bodyweight');
   const pasteBwBtn = document.getElementById('paste-bw-btn');
   const checkinBwRef = document.getElementById('checkin-bw-ref');
-  const mfpCsvInput = document.getElementById('mfp-csv-input');
+  const checkinNutritionModePills = document.getElementById('checkin-nutrition-mode-pills');
+  const checkinMacroGrid = document.getElementById('checkin-macro-grid');
   const settingsMfpCsvInput = document.getElementById('settings-mfp-csv-input');
   const checkinCaloriesInput = document.getElementById('checkin-calories');
   const checkinProteinInput = document.getElementById('checkin-protein');
@@ -215,10 +216,13 @@
       return {
         unit: parsed.unit === 'lb' ? 'lb' : 'kg',
         goal: typeof parsed.goal === 'string' && parsed.goal ? parsed.goal : 'Hypertrophy',
-        promptLang: parsed.promptLang === 'en' ? 'en' : 'zh'
+        promptLang: parsed.promptLang === 'en' ? 'en' : 'zh',
+        singleDayNutrition: ['screenshot', 'manual', 'none'].includes(parsed.singleDayNutrition)
+          ? parsed.singleDayNutrition
+          : 'screenshot'
       };
     } catch {
-      return { unit: 'kg', goal: 'Hypertrophy', promptLang: 'zh' };
+      return { unit: 'kg', goal: 'Hypertrophy', promptLang: 'zh', singleDayNutrition: 'screenshot' };
     }
   }
 
@@ -1723,8 +1727,15 @@
       );
     }
 
+    const dayNutrMode = ci.nutritionMode || (hasMacroData(ci) ? 'manual' : settings.singleDayNutrition);
     const macroLine = formatMacroLine(ci, isZh);
-    if (macroLine) {
+    if (dayNutrMode === 'screenshot') {
+      lines.push(
+        isZh
+          ? '- 當日飲食營養（MyFitnessPal）：請參考我附上的 MyFitnessPal 截圖'
+          : '- Daily Nutrition (MyFitnessPal): See attached MyFitnessPal screenshot'
+      );
+    } else if (dayNutrMode === 'manual' && macroLine) {
       lines.push(isZh ? `- 當日飲食營養（MyFitnessPal）：${macroLine}` : `- Daily Nutrition (MyFitnessPal): ${macroLine}`);
     }
     if (ci.caffeine) {
@@ -2062,6 +2073,17 @@
         ci.fat !== null && ci.fat !== undefined && ci.fat !== ''
           ? String(ci.fat)
           : '';
+
+      const effectiveNutrMode =
+        ci.nutritionMode || (hasMacroData(ci) ? 'manual' : settings.singleDayNutrition);
+      if (checkinNutritionModePills) {
+        checkinNutritionModePills.querySelectorAll('.opt-pill').forEach((btn) => {
+          btn.classList.toggle('selected', btn.dataset.nutrMode === effectiveNutrMode);
+        });
+      }
+      if (checkinMacroGrid) {
+        checkinMacroGrid.classList.toggle('hidden', effectiveNutrMode !== 'manual');
+      }
 
       const prevBw = getPreviousBodyweightEntry(reviewDateKey);
       if (prevBw) {
@@ -3745,8 +3767,18 @@
     bindMacroInput(checkinCarbsGInput, 'carbsG');
     bindMacroInput(checkinFatInput, 'fat');
 
-    if (mfpCsvInput) {
-      mfpCsvInput.addEventListener('change', (e) => handleMfpCsvImport(e.target.files?.[0], mfpCsvInput));
+    if (checkinNutritionModePills) {
+      checkinNutritionModePills.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-nutr-mode]');
+        if (!btn) return;
+        const mode = btn.dataset.nutrMode;
+        settings.singleDayNutrition = mode;
+        saveSettings();
+        const ci = getOrCreateCheckin(reviewDateKey);
+        ci.nutritionMode = mode;
+        saveCheckins();
+        renderReviewView();
+      });
     }
     if (settingsMfpCsvInput) {
       settingsMfpCsvInput.addEventListener('change', (e) =>
