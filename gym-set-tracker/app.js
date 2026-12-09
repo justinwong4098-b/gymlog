@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v1.9';
+  const APP_VERSION = 'v2.0';
   const STORAGE_KEY = 'ironlog_sets_v1';
   const SETTINGS_KEY = 'ironlog_settings_v1';
   const TEMPLATES_KEY = 'ironlog_templates_v1';
@@ -148,6 +148,9 @@
   const clearAllBtn = document.getElementById('clear-all-btn');
 
   const toastEl = document.getElementById('toast');
+  const updateOverlay = document.getElementById('update-overlay');
+  const updateOverlayTitle = document.getElementById('update-overlay-title');
+  const updateOverlayStatus = document.getElementById('update-overlay-status');
 
   // --- Storage ---
   function loadSets() {
@@ -1699,7 +1702,12 @@
       const params = new URLSearchParams(window.location.search);
       const rawBw = params.get('bw');
       const targetTab = params.get('tab');
+      const justUpdated = params.get('updated');
       let syncedMessage = '';
+
+      if (justUpdated) {
+        syncedMessage = `Updated to ${APP_VERSION}!`;
+      }
 
       if (rawBw !== null) {
         const parsed = parseWeightText(rawBw);
@@ -1717,6 +1725,9 @@
           reviewDateKey = todayKey;
           syncedMessage = `Synced weight: ${formatWeight(parsed.value)} ${finalUnit}`;
         }
+      }
+
+      if (rawBw !== null || justUpdated || params.has('t')) {
         // Clean URL query params so reload won't re-apply stale values
         window.history.replaceState({}, '', window.location.pathname);
       }
@@ -2681,25 +2692,40 @@
   }
 
   // --- Auto-Update & Service Worker Registration ---
+  function waitMs(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
+  function showUpdateOverlay(title, status) {
+    if (!updateOverlay) return;
+    if (updateOverlayTitle) updateOverlayTitle.textContent = title;
+    if (updateOverlayStatus) updateOverlayStatus.textContent = status;
+    updateOverlay.classList.remove('hidden');
+  }
+
   async function applyAppUpdate(nextVersionLabel) {
     if (isReloadingForUpdate) return;
     isReloadingForUpdate = true;
 
-    showToast(
-      nextVersionLabel ? `Updating to ${nextVersionLabel}...` : 'Updating to latest version...'
-    );
+    // Close settings modal if open
+    backupModal.classList.add('hidden');
 
+    const title = nextVersionLabel
+      ? `Updating to ${nextVersionLabel}...`
+      : 'Updating IronLog...';
+    showUpdateOverlay(title, 'Clearing old cache (your gym logs stay safe)');
+
+    // 1. Unregister all old Service Workers so iOS Safari cannot serve stale cached pages
     try {
-      if (swRegistration) {
-        await swRegistration.update();
-        if (swRegistration.waiting) {
-          swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
-        }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister()));
       }
     } catch {
-      // Proceed to cache clear + reload
+      // Proceed even if unregister fails
     }
 
+    // 2. Delete all Cache Storage buckets (does NOT touch localStorage!)
     try {
       if ('caches' in window) {
         const keys = await caches.keys();
@@ -2709,9 +2735,23 @@
       // Safe to ignore
     }
 
-    setTimeout(() => {
-      window.location.reload();
-    }, 350);
+    // 3. Prime fresh index.html from network & give iOS a moment to flush SW state
+    showUpdateOverlay(title, 'Downloading latest version...');
+    try {
+      await fetch(`./index.html?t=${Date.now()}`, { cache: 'reload' });
+    } catch {
+      // Ignore if transient
+    }
+
+    showUpdateOverlay(title, 'Restarting app in 2 seconds...');
+    await waitMs(1200);
+    showUpdateOverlay(title, 'Restarting app in 1 second...');
+    await waitMs(1000);
+
+    // 4. Hard-navigate with unique query string to bypass iOS standalone PWA memory cache
+    const stamp = Date.now();
+    const verParam = encodeURIComponent(nextVersionLabel || 'latest');
+    window.location.replace(`${window.location.pathname}?updated=${verParam}&t=${stamp}`);
   }
 
   async function checkForUpdates(manual = false) {
@@ -2768,9 +2808,7 @@
 
       navigator.serviceWorker.addEventListener('controllerchange', () => {
         if (hadController && !isReloadingForUpdate) {
-          isReloadingForUpdate = true;
-          showToast('Updated to latest version');
-          window.location.reload();
+          applyAppUpdate();
         }
       });
 
