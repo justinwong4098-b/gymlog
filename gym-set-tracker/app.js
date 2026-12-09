@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v2.0';
+  const APP_VERSION = 'v2.2';
   const STORAGE_KEY = 'ironlog_sets_v1';
   const SETTINGS_KEY = 'ironlog_settings_v1';
   const TEMPLATES_KEY = 'ironlog_templates_v1';
@@ -39,6 +39,10 @@
   let activeTab = 'log';
   let reviewScope = 'day'; // 'day' | 'week'
   let reviewDateKey = getTodayKey();
+  let progressMode = 'lifts'; // 'lifts' | 'calendar'
+  let calendarYear = new Date().getFullYear();
+  let calendarMonth = new Date().getMonth();
+  let selectedCalendarDate = getTodayKey();
   let selectedSetType = 'normal';
   let editSetType = 'normal';
   let historyFilterType = 'all';
@@ -63,6 +67,10 @@
   const workoutInput = document.getElementById('workout-input');
   const clearWorkoutBtn = document.getElementById('clear-workout-btn');
   const workoutSuggestions = document.getElementById('workout-suggestions');
+  const lastSessionHint = document.getElementById('last-session-hint');
+  const backoffCalcBox = document.getElementById('backoff-calc-box');
+  const backoffRefLabel = document.getElementById('backoff-ref-label');
+  const backoffCalcPills = document.getElementById('backoff-calc-pills');
   const weightInput = document.getElementById('weight-input');
   const repsInput = document.getElementById('reps-input');
   const remarkInput = document.getElementById('remark-input');
@@ -121,12 +129,25 @@
   const historyTypeFilters = document.getElementById('history-type-filters');
   const historyList = document.getElementById('history-list');
 
+  const progressModeControl = document.getElementById('progress-mode-control');
+  const progressLiftsPanel = document.getElementById('progress-lifts-panel');
+  const progressCalendarPanel = document.getElementById('progress-calendar-panel');
   const progressWorkoutSelect = document.getElementById('progress-workout-select');
   const progressContent = document.getElementById('progress-content');
   const progressStats = document.getElementById('progress-stats');
   const progressChart = document.getElementById('progress-chart');
   const progressEntries = document.getElementById('progress-entries');
   const progressCountMeta = document.getElementById('progress-count-meta');
+  const calPrevMonthBtn = document.getElementById('cal-prev-month-btn');
+  const calNextMonthBtn = document.getElementById('cal-next-month-btn');
+  const calMonthTitle = document.getElementById('cal-month-title');
+  const calMonthMeta = document.getElementById('cal-month-meta');
+  const calGrid = document.getElementById('cal-grid');
+  const calLegend = document.getElementById('cal-legend');
+  const calDayDetail = document.getElementById('cal-day-detail');
+  const bwTrendMeta = document.getElementById('bw-trend-meta');
+  const bwStatsGrid = document.getElementById('bw-stats-grid');
+  const bwTrendChart = document.getElementById('bw-trend-chart');
 
   const editModal = document.getElementById('edit-modal');
   const editForm = document.getElementById('edit-form');
@@ -439,6 +460,9 @@
     settings.unit = settings.unit === 'kg' ? 'lb' : 'kg';
     saveSettings();
     applyUnitUI();
+    renderBackoffCalculator();
+    if (activeTab === 'review') renderReviewView();
+    if (activeTab === 'progress') renderProgressView();
     showToast(`Unit switched to ${settings.unit.toUpperCase()}`);
   }
 
@@ -497,6 +521,120 @@
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-checked', String(active));
     });
+    renderBackoffCalculator();
+  }
+
+  function renderLastSessionHint() {
+    if (!lastSessionHint) return;
+    const rawName = workoutInput.value.trim();
+    if (!rawName) {
+      lastSessionHint.classList.add('hidden');
+      lastSessionHint.innerHTML = '';
+      return;
+    }
+
+    const key = rawName.toLowerCase();
+    const matching = sets.filter((s) => s.workout.toLowerCase() === key);
+    if (matching.length === 0) {
+      lastSessionHint.classList.add('hidden');
+      lastSessionHint.innerHTML = '';
+      return;
+    }
+
+    const todayKey = getTodayKey();
+    const prevDays = matching.filter((s) => s.date < todayKey);
+    const isPrevDay = prevDays.length > 0;
+    const pool = isPrevDay ? prevDays : matching;
+    const targetDate = pool.reduce((max, s) => (s.date > max ? s.date : max), pool[0].date);
+    const sessionSets = pool
+      .filter((s) => s.date === targetDate)
+      .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+
+    const summary = sessionSets
+      .slice(0, 5)
+      .map((s) => {
+        const tag = s.setType === 'top' ? 'Top ' : s.setType === 'backoff' ? 'Backoff ' : '';
+        return `${tag}${formatWeight(s.weight)}${escapeHtml(s.unit || 'kg')}×${s.reps}`;
+      })
+      .join(' · ');
+    const moreText = sessionSets.length > 5 ? ` +${sessionSets.length - 5}` : '';
+
+    const remarks = sessionSets.map((s) => (s.remark || '').trim()).filter(Boolean);
+    const latestRemark = remarks.length > 0 ? remarks[remarks.length - 1] : '';
+
+    const labelText = isPrevDay ? `Last (${formatShortDate(targetDate)}):` : 'Earlier today:';
+    lastSessionHint.innerHTML = `
+      <div class="last-session-line"><span class="last-session-label">${labelText}</span>${summary}${moreText}</div>
+      ${latestRemark ? `<div class="last-session-note">Note: ${escapeHtml(latestRemark)}</div>` : ''}
+    `;
+    lastSessionHint.classList.remove('hidden');
+  }
+
+  function renderBackoffCalculator() {
+    if (!backoffCalcBox) return;
+    if (selectedSetType !== 'backoff') {
+      backoffCalcBox.classList.add('hidden');
+      return;
+    }
+
+    const workoutKey = workoutInput.value.trim().toLowerCase();
+    const todayKey = getTodayKey();
+    let baseWeight = 0;
+    let refSource = '';
+
+    if (workoutKey) {
+      const todayMatching = sets.filter(
+        (s) => s.date === todayKey && s.workout.toLowerCase() === workoutKey
+      );
+      const todayTop = todayMatching.filter((s) => s.setType === 'top');
+      if (todayTop.length > 0) {
+        baseWeight = Math.max(...todayTop.map((s) => s.weight));
+        refSource = `From today's Top Set (${formatWeight(baseWeight)} ${settings.unit})`;
+      } else if (todayMatching.length > 0) {
+        baseWeight = Math.max(...todayMatching.map((s) => s.weight));
+        refSource = `From today's best (${formatWeight(baseWeight)} ${settings.unit})`;
+      } else {
+        const allTop = sets
+          .filter((s) => s.workout.toLowerCase() === workoutKey && s.setType === 'top')
+          .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+        if (allTop.length > 0) {
+          baseWeight = allTop[0].weight;
+          refSource = `From last Top Set (${formatWeight(baseWeight)} ${settings.unit})`;
+        }
+      }
+    }
+
+    if (!baseWeight || baseWeight <= 0) {
+      const typed = parseFloat(weightInput.value);
+      if (Number.isFinite(typed) && typed > 0) {
+        baseWeight = typed;
+        refSource = `From ${formatWeight(baseWeight)} ${settings.unit}`;
+      }
+    }
+
+    if (!baseWeight || baseWeight <= 0) {
+      backoffCalcBox.classList.add('hidden');
+      return;
+    }
+
+    const step = settings.unit === 'lb' ? 5 : 2.5;
+    const drops = [10, 15, 20];
+
+    backoffRefLabel.textContent = refSource;
+    backoffCalcPills.innerHTML = drops
+      .map((pct) => {
+        const raw = baseWeight * (1 - pct / 100);
+        const rounded = Math.max(step, Math.round(raw / step) * step);
+        const valText = formatWeight(rounded);
+        return `
+          <button type="button" class="backoff-pill" data-backoff-weight="${valText}">
+            <span class="backoff-pill-pct">-${pct}%</span>
+            <span class="backoff-pill-val">${valText} ${escapeHtml(settings.unit)}</span>
+          </button>
+        `;
+      })
+      .join('');
+    backoffCalcBox.classList.remove('hidden');
   }
 
   function setEditFormType(type) {
@@ -525,6 +663,8 @@
     }
 
     renderWorkoutSuggestions();
+    renderLastSessionHint();
+    renderBackoffCalculator();
     weightInput.focus();
   }
 
@@ -666,6 +806,8 @@
     updateClearWorkoutBtn();
     renderWorkoutSuggestions();
     renderActivePlan();
+    renderLastSessionHint();
+    renderBackoffCalculator();
 
     if (shouldFocus) {
       weightInput.focus();
@@ -1089,6 +1231,8 @@
     renderActivePlan();
     renderWorkoutSuggestions();
     updateClearWorkoutBtn();
+    renderLastSessionHint();
+    renderBackoffCalculator();
 
     const todayKey = getTodayKey();
     const todaySets = sets.filter((s) => s.date === todayKey);
@@ -1757,16 +1901,85 @@
     }
   }
   // --- TAB 4: HISTORY VIEW ---
+  function renderHistoryRoutineFilters() {
+    // Gather unique logged dates and count sessions per routine/day name
+    const allDates = Array.from(new Set(sets.map((s) => s.date)));
+    const routineMap = new Map(); // lowerName -> { label, count }
+    let unnamedCount = 0;
+
+    for (const dk of allDates) {
+      const name = (dayNames[dk] || '').trim();
+      if (!name) {
+        unnamedCount++;
+        continue;
+      }
+      const key = name.toLowerCase();
+      if (!routineMap.has(key)) {
+        routineMap.set(key, { key, label: name, count: 0 });
+      }
+      routineMap.get(key).count++;
+    }
+
+    const routines = Array.from(routineMap.values()).sort((a, b) =>
+      a.label.localeCompare(b.label, undefined, { numeric: true, sensitivity: 'base' })
+    );
+
+    // Reset filter to 'all' if previously selected routine no longer exists
+    const validFilters = new Set(['all', ...routines.map((r) => r.key)]);
+    if (unnamedCount > 0) validFilters.add('__unnamed__');
+    if (!validFilters.has(historyFilterType)) {
+      historyFilterType = 'all';
+    }
+
+    const pills = [];
+    pills.push(`
+      <button type="button" class="filter-pill ${historyFilterType === 'all' ? 'active' : ''}" data-filter="all">
+        All <span class="filter-pill-count">${allDates.length}</span>
+      </button>
+    `);
+
+    for (const r of routines) {
+      const color = getColorForWorkoutDayName(r.label);
+      const isAct = historyFilterType === r.key;
+      pills.push(`
+        <button type="button" class="filter-pill ${isAct ? 'active' : ''}" data-filter="${escapeHtml(r.key)}">
+          <span class="filter-pill-dot" style="background:${color.hex}"></span>
+          ${escapeHtml(r.label)}
+          <span class="filter-pill-count">${r.count}</span>
+        </button>
+      `);
+    }
+
+    if (unnamedCount > 0 && routines.length > 0) {
+      pills.push(`
+        <button type="button" class="filter-pill ${historyFilterType === '__unnamed__' ? 'active' : ''}" data-filter="__unnamed__">
+          Unnamed <span class="filter-pill-count">${unnamedCount}</span>
+        </button>
+      `);
+    }
+
+    historyTypeFilters.innerHTML = pills.join('');
+  }
+
   function renderHistoryView() {
+    renderHistoryRoutineFilters();
+
     const q = historySearchQuery.trim().toLowerCase();
     const filtered = sets.filter((s) => {
-      if (historyFilterType !== 'all' && s.setType !== historyFilterType) {
-        return false;
+      const dayRoutine = (dayNames[s.date] || '').trim();
+      const dayRoutineKey = dayRoutine.toLowerCase();
+
+      if (historyFilterType === '__unnamed__') {
+        if (dayRoutineKey !== '') return false;
+      } else if (historyFilterType !== 'all') {
+        if (dayRoutineKey !== historyFilterType) return false;
       }
+
       if (q) {
+        const matchRoutine = dayRoutineKey.includes(q);
         const matchWorkout = s.workout.toLowerCase().includes(q);
         const matchRemark = (s.remark || '').toLowerCase().includes(q);
-        if (!matchWorkout && !matchRemark) return false;
+        if (!matchRoutine && !matchWorkout && !matchRemark) return false;
       }
       return true;
     });
@@ -1774,8 +1987,8 @@
     if (filtered.length === 0) {
       historyList.innerHTML = `
         <div class="empty-state">
-          <div class="empty-title">No matching sets</div>
-          <div class="empty-desc">${sets.length === 0 ? 'Your logged workouts will appear here.' : 'Try clearing your search or changing the set type filter.'}</div>
+          <div class="empty-title">No matching workouts</div>
+          <div class="empty-desc">${sets.length === 0 ? 'Your logged workouts will appear here.' : 'Try clearing your search or switching routine filter.'}</div>
         </div>
       `;
       return;
@@ -1814,6 +2027,28 @@
         const dayNameBadge = dayName
           ? `<span class="day-name-pill" style="${dayColorStyle}">${escapeHtml(dayName)}</span>`
           : '';
+
+        // Optional daily check-in strip if user logged morning weight / feel on this day
+        const ci = checkins[dateKey];
+        let checkinStripHtml = '';
+        if (ci) {
+          const parts = [];
+          if (ci.bodyweight !== null && ci.bodyweight !== '' && Number.isFinite(Number(ci.bodyweight))) {
+            parts.push(`BW ${formatWeight(ci.bodyweight)}${ci.bodyweightUnit || settings.unit}`);
+          }
+          if (ci.caffeine && ci.caffeine !== 'None') parts.push(ci.caffeine);
+          if (ci.fatigue) parts.push(ci.fatigue);
+          if (ci.sleep) parts.push(`Sleep: ${ci.sleep}`);
+          if (parts.length > 0) {
+            checkinStripHtml = `
+              <div class="day-checkin-strip">
+                <span class="day-checkin-text">${escapeHtml(parts.join(' · '))}</span>
+                <button type="button" class="text-btn" data-open-review-date="${escapeHtml(dateKey)}">Review →</button>
+              </div>
+            `;
+          }
+        }
+
         return `
           <div class="day-group">
             <div class="day-section-header">
@@ -1827,6 +2062,7 @@
                 <button type="button" class="mini-action-btn primary" data-follow-date="${escapeHtml(dateKey)}">Follow</button>
               </div>
             </div>
+            ${checkinStripHtml}
             <div class="workout-groups">${cardsHtml}</div>
           </div>
         `;
@@ -1834,8 +2070,25 @@
       .join('');
   }
 
-  // --- TAB 3: PROGRESS VIEW ---
+  // --- TAB 5: PROGRESS VIEW ---
   function renderProgressView() {
+    if (progressModeControl) {
+      progressModeControl.querySelectorAll('.seg-btn').forEach((btn) => {
+        const isAct = btn.dataset.pmode === progressMode;
+        btn.classList.toggle('active', isAct);
+        btn.setAttribute('aria-checked', String(isAct));
+      });
+    }
+
+    const isCalendar = progressMode === 'calendar';
+    if (progressLiftsPanel) progressLiftsPanel.classList.toggle('hidden', isCalendar);
+    if (progressCalendarPanel) progressCalendarPanel.classList.toggle('hidden', !isCalendar);
+
+    if (isCalendar) {
+      renderCalendarAndWeight();
+      return;
+    }
+
     const workouts = getUniqueWorkouts();
     if (workouts.length === 0) {
       progressWorkoutSelect.innerHTML = '<option value="">No workouts yet</option>';
@@ -2062,6 +2315,309 @@
         ${gridLines}
         ${areaPath ? `<path d="${areaPath}" fill="url(#areaGrad)" />` : ''}
         ${coords.length > 1 ? `<path d="${linePath}" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+        ${dots}
+        ${xLabels}
+      </svg>
+    `;
+  }
+
+  function renderCalendarAndWeight() {
+    renderTrainingCalendar();
+    renderBodyweightTrend();
+  }
+
+  function renderTrainingCalendar() {
+    const todayKey = getTodayKey();
+    const monthDate = new Date(calendarYear, calendarMonth, 1);
+    calMonthTitle.textContent = monthDate.toLocaleDateString(undefined, {
+      month: 'long',
+      year: 'numeric'
+    });
+
+    const daysInMonth = new Date(calendarYear, calendarMonth + 1, 0).getDate();
+    // Monday = 0 ... Sunday = 6
+    const firstWeekday = (monthDate.getDay() + 6) % 7;
+
+    const monthPrefix = `${calendarYear}-${String(calendarMonth + 1).padStart(2, '0')}-`;
+    const trainedMap = new Map(); // dateKey -> sets[]
+    for (const s of sets) {
+      if (s.date.startsWith(monthPrefix)) {
+        if (!trainedMap.has(s.date)) trainedMap.set(s.date, []);
+        trainedMap.get(s.date).push(s);
+      }
+    }
+
+    calMonthMeta.textContent = `${trainedMap.size} ${trainedMap.size === 1 ? 'session' : 'sessions'} this month`;
+
+    const cells = [];
+    for (let i = 0; i < firstWeekday; i++) {
+      cells.push('<div class="cal-cell empty"></div>');
+    }
+
+    const legendMap = new Map(); // label -> hex
+
+    for (let day = 1; day <= daysInMonth; day++) {
+      const dk = `${monthPrefix}${String(day).padStart(2, '0')}`;
+      const daySets = trainedMap.get(dk) || [];
+      const trained = daySets.length > 0;
+      const ci = checkins[dk];
+      const hasBw =
+        ci &&
+        ci.bodyweight !== null &&
+        ci.bodyweight !== '' &&
+        Number.isFinite(Number(ci.bodyweight));
+
+      const rName = (dayNames[dk] || '').trim();
+      const color = getColorForWorkoutDayName(rName);
+
+      if (trained) {
+        const legendLabel = rName || 'Workout';
+        if (!legendMap.has(legendLabel.toLowerCase())) {
+          legendMap.set(legendLabel.toLowerCase(), { label: legendLabel, hex: color.hex });
+        }
+      }
+
+      const classes = ['cal-cell'];
+      if (dk === todayKey) classes.push('today');
+      if (trained) classes.push('trained');
+      if (dk === selectedCalendarDate) classes.push('selected');
+
+      const styleAttr = trained
+        ? `style="--cal-bg:${color.bg};--cal-border:${color.border};"`
+        : '';
+
+      const dots = [];
+      if (trained) {
+        dots.push(`<span class="cal-dot" style="background:${color.hex}"></span>`);
+      }
+      if (hasBw) {
+        dots.push('<span class="cal-dot" style="background:#38bdf8"></span>');
+      }
+
+      cells.push(`
+        <button type="button" class="${classes.join(' ')}" data-cal-date="${dk}" ${styleAttr}>
+          <span class="cal-day-num">${day}</span>
+          <span class="cal-dots">${dots.join('')}</span>
+        </button>
+      `);
+    }
+
+    calGrid.innerHTML = cells.join('');
+
+    const legendItems = Array.from(legendMap.values()).map(
+      (item) =>
+        `<span class="legend-item"><i class="seg-dot" style="background:${item.hex}"></i>${escapeHtml(item.label)}</span>`
+    );
+    legendItems.push(
+      '<span class="legend-item"><i class="seg-dot" style="background:#38bdf8"></i>Morning BW</span>'
+    );
+    calLegend.innerHTML = legendItems.join('');
+
+    renderSelectedCalendarDetail();
+  }
+
+  function renderSelectedCalendarDetail() {
+    if (!selectedCalendarDate) {
+      calDayDetail.classList.add('hidden');
+      return;
+    }
+
+    const dk = selectedCalendarDate;
+    const daySets = sets
+      .filter((s) => s.date === dk)
+      .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+    const ci = checkins[dk];
+    const rName = (dayNames[dk] || '').trim();
+    const color = getColorForWorkoutDayName(rName);
+
+    const hasBw =
+      ci &&
+      ci.bodyweight !== null &&
+      ci.bodyweight !== '' &&
+      Number.isFinite(Number(ci.bodyweight));
+
+    if (daySets.length === 0 && !ci) {
+      calDayDetail.innerHTML = `
+        <div class="cal-detail-top">
+          <span class="cal-detail-date">${escapeHtml(formatDisplayDate(dk))}</span>
+          <button type="button" class="text-btn" data-open-review-date="${escapeHtml(dk)}">Check-in →</button>
+        </div>
+        <div class="cal-detail-body">Rest day — no workout sets or morning weight logged.</div>
+      `;
+      calDayDetail.classList.remove('hidden');
+      return;
+    }
+
+    const exercises = extractOrderedExercises(daySets);
+    const bodyLines = [];
+    if (exercises.length > 0) {
+      bodyLines.push(`${daySets.length} ${daySets.length === 1 ? 'set' : 'sets'}: ${exercises.join(' · ')}`);
+    }
+    if (ci) {
+      const ciParts = [];
+      if (hasBw) ciParts.push(`Morning BW: ${formatWeight(ci.bodyweight)} ${ci.bodyweightUnit || settings.unit}`);
+      if (ci.caffeine && ci.caffeine !== 'None') ciParts.push(ci.caffeine);
+      if (ci.fatigue) ciParts.push(`Energy: ${ci.fatigue}`);
+      if (ci.sleep) ciParts.push(`Sleep: ${ci.sleep}`);
+      if (ciParts.length > 0) bodyLines.push(ciParts.join(' · '));
+    }
+
+    const badgeHtml = rName
+      ? `<span class="day-name-pill" style="${getColorStyleVars(color.id)}">${escapeHtml(rName)}</span>`
+      : '';
+
+    calDayDetail.innerHTML = `
+      <div class="cal-detail-top">
+        <div class="cal-detail-title-row">
+          <span class="cal-detail-date">${escapeHtml(formatDisplayDate(dk))}</span>
+          ${badgeHtml}
+        </div>
+      </div>
+      <div class="cal-detail-body">${bodyLines.map((l) => `<div>${escapeHtml(l)}</div>`).join('')}</div>
+      <div class="cal-detail-actions">
+        ${daySets.length > 0 ? `<button type="button" class="mini-action-btn primary" data-follow-date="${escapeHtml(dk)}">Follow</button>` : ''}
+        <button type="button" class="mini-action-btn" data-open-review-date="${escapeHtml(dk)}">Open Review</button>
+      </div>
+    `;
+    calDayDetail.classList.remove('hidden');
+  }
+
+  function renderBodyweightTrend() {
+    const entries = Object.keys(checkins)
+      .map((dk) => {
+        const ci = checkins[dk];
+        if (!ci || ci.bodyweight === null || ci.bodyweight === '' || !Number.isFinite(Number(ci.bodyweight))) {
+          return null;
+        }
+        return {
+          date: dk,
+          weight: Number(ci.bodyweight),
+          unit: ci.bodyweightUnit || settings.unit
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => a.date.localeCompare(b.date));
+
+    if (entries.length === 0) {
+      bwTrendMeta.textContent = '0 weigh-ins';
+      bwStatsGrid.innerHTML = '';
+      bwTrendChart.innerHTML =
+        '<span class="empty-desc">Log your fasted morning weight in the Review tab to see your trend here.</span>';
+      return;
+    }
+
+    const primaryUnit = entries[entries.length - 1].unit;
+    const sameUnit = entries.filter((e) => e.unit === primaryUnit);
+    const latest = sameUnit[sameUnit.length - 1];
+    const todayKey = getTodayKey();
+    const sevenDaysAgo = shiftDateKey(todayKey, -6);
+    const thirtyDaysAgo = shiftDateKey(todayKey, -29);
+
+    const last7 = sameUnit.filter((e) => e.date >= sevenDaysAgo);
+    const avg7 =
+      last7.length > 0
+        ? Math.round((last7.reduce((sum, e) => sum + e.weight, 0) / last7.length) * 10) / 10
+        : null;
+
+    const last30 = sameUnit.filter((e) => e.date >= thirtyDaysAgo);
+    const delta30 =
+      last30.length >= 2
+        ? Math.round((last30[last30.length - 1].weight - last30[0].weight) * 10) / 10
+        : null;
+
+    bwTrendMeta.textContent = `${sameUnit.length} ${sameUnit.length === 1 ? 'weigh-in' : 'weigh-ins'}`;
+
+    bwStatsGrid.innerHTML = `
+      <div class="stat-card">
+        <div class="stat-value">${formatWeight(latest.weight)}<small> ${escapeHtml(primaryUnit)}</small></div>
+        <div class="stat-label">Latest</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">${avg7 !== null ? `${formatWeight(avg7)}<small> ${escapeHtml(primaryUnit)}</small>` : '—'}</div>
+        <div class="stat-label">7-Day Avg</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">${delta30 !== null ? `${delta30 > 0 ? '+' : ''}${formatWeight(delta30)}<small> ${escapeHtml(primaryUnit)}</small>` : '—'}</div>
+        <div class="stat-label">30-Day Δ</div>
+      </div>
+    `;
+
+    const points = sameUnit.slice(-30);
+    const width = 340;
+    const height = 165;
+    const padL = 44;
+    const padR = 16;
+    const padT = 18;
+    const padB = 28;
+    const plotW = width - padL - padR;
+    const plotH = height - padT - padB;
+
+    const weights = points.map((p) => p.weight);
+    let minW = Math.min(...weights);
+    let maxW = Math.max(...weights);
+    if (minW === maxW) {
+      minW = Math.max(0, minW - 1);
+      maxW = maxW + 1;
+    } else {
+      const span = maxW - minW;
+      minW = Math.max(0, minW - span * 0.2);
+      maxW = maxW + span * 0.2;
+    }
+
+    const getX = (i) =>
+      points.length === 1 ? padL + plotW / 2 : padL + (i / (points.length - 1)) * plotW;
+    const getY = (w) => padT + plotH - ((w - minW) / (maxW - minW)) * plotH;
+
+    const coords = points.map((p, i) => ({ ...p, x: getX(i), y: getY(p.weight) }));
+    const linePath = coords
+      .map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
+      .join(' ');
+    const areaPath =
+      coords.length > 1
+        ? `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`
+        : '';
+
+    const yTicks = [minW, (minW + maxW) / 2, maxW];
+    const gridLines = yTicks
+      .map((val) => {
+        const y = getY(val).toFixed(1);
+        return `
+          <line x1="${padL}" y1="${y}" x2="${width - padR}" y2="${y}" stroke="#242429" stroke-dasharray="3 3" />
+          <text x="${padL - 8}" y="${Number(y) + 4}" text-anchor="end" fill="#71717a" font-size="10">${formatWeight(Math.round(val * 10) / 10)}</text>
+        `;
+      })
+      .join('');
+
+    const labelStep = Math.max(1, Math.ceil(coords.length / 5));
+    const xLabels = coords
+      .filter((_, i) => i % labelStep === 0 || i === coords.length - 1)
+      .map(
+        (c) =>
+          `<text x="${c.x.toFixed(1)}" y="${height - 8}" text-anchor="middle" fill="#71717a" font-size="10">${formatShortDate(c.date)}</text>`
+      )
+      .join('');
+
+    const dots = coords
+      .map(
+        (c) => `
+          <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4" fill="#38bdf8" stroke="#000000" stroke-width="2">
+            <title>${c.date}: ${formatWeight(c.weight)} ${escapeHtml(primaryUnit)}</title>
+          </circle>
+        `
+      )
+      .join('');
+
+    bwTrendChart.innerHTML = `
+      <svg viewBox="0 0 ${width} ${height}" width="100%" height="${height}" role="img" aria-label="Morning fasted weight trend chart">
+        <defs>
+          <linearGradient id="bwAreaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.24" />
+            <stop offset="100%" stop-color="#38bdf8" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+        ${gridLines}
+        ${areaPath ? `<path d="${areaPath}" fill="url(#bwAreaGrad)" />` : ''}
+        ${coords.length > 1 ? `<path d="${linePath}" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />` : ''}
         ${dots}
         ${xLabels}
       </svg>
@@ -2372,6 +2928,20 @@
       updateClearWorkoutBtn();
       renderWorkoutSuggestions();
       renderActivePlan();
+      renderLastSessionHint();
+      renderBackoffCalculator();
+    });
+
+    weightInput.addEventListener('input', () => {
+      if (selectedSetType === 'backoff') renderBackoffCalculator();
+    });
+
+    backoffCalcPills.addEventListener('click', (e) => {
+      const pill = e.target.closest('.backoff-pill');
+      if (!pill) return;
+      weightInput.value = pill.dataset.backoffWeight;
+      repsInput.focus();
+      showToast(`Backoff set to ${pill.dataset.backoffWeight} ${settings.unit}`);
     });
 
     clearWorkoutBtn.addEventListener('click', () => {
@@ -2382,6 +2952,8 @@
       updateClearWorkoutBtn();
       renderWorkoutSuggestions();
       renderActivePlan();
+      renderLastSessionHint();
+      renderBackoffCalculator();
       workoutInput.focus();
     });
 
@@ -2488,6 +3060,16 @@
 
     // Click delegation for Set rows, Quick "+ Set", Templates & History Follow/Save
     document.querySelector('.main-content').addEventListener('click', (e) => {
+      const openReviewBtn = e.target.closest('[data-open-review-date]');
+      if (openReviewBtn) {
+        e.stopPropagation();
+        reviewScope = 'day';
+        reviewDateKey = openReviewBtn.dataset.openReviewDate;
+        switchTab('review');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
       const followDateBtn = e.target.closest('[data-follow-date]');
       if (followDateBtn) {
         e.stopPropagation();
@@ -2570,13 +3152,42 @@
       const pill = e.target.closest('.filter-pill');
       if (!pill) return;
       historyFilterType = pill.dataset.filter;
-      historyTypeFilters.querySelectorAll('.filter-pill').forEach((p) => {
-        p.classList.toggle('active', p === pill);
-      });
       renderHistoryView();
     });
 
-    // Progress workout select
+    // Progress mode, workout select & calendar controls
+    progressModeControl.addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      progressMode = btn.dataset.pmode === 'calendar' ? 'calendar' : 'lifts';
+      renderProgressView();
+    });
+
+    calPrevMonthBtn.addEventListener('click', () => {
+      calendarMonth--;
+      if (calendarMonth < 0) {
+        calendarMonth = 11;
+        calendarYear--;
+      }
+      renderTrainingCalendar();
+    });
+
+    calNextMonthBtn.addEventListener('click', () => {
+      calendarMonth++;
+      if (calendarMonth > 11) {
+        calendarMonth = 0;
+        calendarYear++;
+      }
+      renderTrainingCalendar();
+    });
+
+    calGrid.addEventListener('click', (e) => {
+      const cell = e.target.closest('[data-cal-date]');
+      if (!cell) return;
+      selectedCalendarDate = cell.dataset.calDate;
+      renderTrainingCalendar();
+    });
+
     progressWorkoutSelect.addEventListener('change', renderProgressView);
 
     // Review / Check-in events

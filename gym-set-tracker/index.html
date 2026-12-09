@@ -15,7 +15,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=2.0" />
+  <link rel="stylesheet" href="styles.css?v=2.2" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -24,7 +24,7 @@
       <div class="header-left">
         <div class="title-row">
           <h1 class="app-title" id="header-title">Today</h1>
-          <span class="version-badge" id="app-version-badge">v2.0</span>
+          <span class="version-badge" id="app-version-badge">v2.2</span>
         </div>
         <p class="app-subtitle" id="header-subtitle"></p>
       </div>
@@ -82,6 +82,7 @@
               />
             </div>
             <div id="workout-suggestions" class="chip-row" aria-label="Recent workouts"></div>
+            <div id="last-session-hint" class="last-session-hint hidden"></div>
           </div>
 
           <div class="field-group">
@@ -138,6 +139,15 @@
                 <button type="button" class="step-btn" data-step="reps" data-delta="1" aria-label="Increase reps">+</button>
               </div>
             </div>
+          </div>
+
+          <!-- Backoff Set Quick Percentage Drop Calculator -->
+          <div id="backoff-calc-box" class="backoff-calc-box hidden">
+            <div class="backoff-calc-header">
+              <span class="backoff-calc-label">Backoff Drop</span>
+              <span class="section-meta" id="backoff-ref-label"></span>
+            </div>
+            <div class="backoff-calc-pills" id="backoff-calc-pills"></div>
           </div>
 
           <div class="field-group">
@@ -353,44 +363,85 @@
               type="search"
               id="history-search"
               class="search-input"
-              placeholder="Search workout or remark..."
+              placeholder="Search routine, workout or remark..."
             />
           </div>
-          <div class="filter-pills" id="history-type-filters">
-            <button type="button" class="filter-pill active" data-filter="all">All</button>
-            <button type="button" class="filter-pill" data-filter="top">Top Set</button>
-            <button type="button" class="filter-pill" data-filter="backoff">Backoff</button>
-            <button type="button" class="filter-pill" data-filter="normal">Normal</button>
-          </div>
+          <div class="filter-pills" id="history-type-filters"></div>
         </div>
 
         <div id="history-list" class="history-days"></div>
       </section>
 
-      <!-- TAB 3: PROGRESS -->
+      <!-- TAB 5: PROGRESS -->
       <section id="view-progress" class="view" aria-label="Workout Progress">
-        <div class="card">
-          <label for="progress-workout-select" class="field-label">Select Workout</label>
-          <select id="progress-workout-select" class="select-input"></select>
+        <div class="card progress-mode-card">
+          <div class="segmented-control two-seg" id="progress-mode-control" role="radiogroup" aria-label="Progress view">
+            <button type="button" class="seg-btn active" data-pmode="lifts" role="radio" aria-checked="true">Lifts</button>
+            <button type="button" class="seg-btn" data-pmode="calendar" role="radio" aria-checked="false">Calendar &amp; Weight</button>
+          </div>
         </div>
 
-        <div id="progress-content">
-          <div class="stats-grid" id="progress-stats"></div>
+        <!-- Sub-view A: Exercise Lifts Progression -->
+        <div id="progress-lifts-panel">
+          <div class="card">
+            <label for="progress-workout-select" class="field-label">Select Workout</label>
+            <select id="progress-workout-select" class="select-input"></select>
+          </div>
+
+          <div id="progress-content">
+            <div class="stats-grid" id="progress-stats"></div>
+            <div class="card chart-card">
+              <div class="chart-header">
+                <h3 class="chart-title">Weight Progression</h3>
+                <span class="chart-legend">
+                  <span class="legend-item"><i class="seg-dot dot-top"></i>Top</span>
+                  <span class="legend-item"><i class="seg-dot dot-normal"></i>Best</span>
+                </span>
+              </div>
+              <div id="progress-chart" class="chart-container"></div>
+            </div>
+            <div class="section-header">
+              <h2 class="section-title">Recent Sessions</h2>
+              <span class="section-meta" id="progress-count-meta"></span>
+            </div>
+            <div id="progress-entries" class="workout-groups"></div>
+          </div>
+        </div>
+
+        <!-- Sub-view B: Monthly Training Calendar & Morning Weight Trend -->
+        <div id="progress-calendar-panel" class="hidden">
+          <div class="card calendar-card">
+            <div class="cal-header">
+              <button type="button" class="icon-btn small-icon" id="cal-prev-month-btn" aria-label="Previous month">‹</button>
+              <div class="cal-month-wrap">
+                <h3 class="cal-month-title" id="cal-month-title"></h3>
+                <span class="section-meta" id="cal-month-meta"></span>
+              </div>
+              <button type="button" class="icon-btn small-icon" id="cal-next-month-btn" aria-label="Next month">›</button>
+            </div>
+            <div class="cal-weekdays">
+              <span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span>
+            </div>
+            <div id="cal-grid" class="cal-grid"></div>
+            <div id="cal-legend" class="cal-legend"></div>
+          </div>
+
+          <div id="cal-day-detail" class="card cal-day-detail hidden"></div>
+
+          <div class="section-header">
+            <h2 class="section-title">Morning Fasted Weight</h2>
+            <span class="section-meta" id="bw-trend-meta"></span>
+          </div>
+          <div class="stats-grid" id="bw-stats-grid"></div>
           <div class="card chart-card">
             <div class="chart-header">
-              <h3 class="chart-title">Weight Progression</h3>
+              <h3 class="chart-title">Weight Trend</h3>
               <span class="chart-legend">
-                <span class="legend-item"><i class="seg-dot dot-top"></i>Top</span>
-                <span class="legend-item"><i class="seg-dot dot-normal"></i>Best</span>
+                <span class="legend-item"><i class="seg-dot dot-backoff"></i>Fasted BW</span>
               </span>
             </div>
-            <div id="progress-chart" class="chart-container"></div>
+            <div id="bw-trend-chart" class="chart-container"></div>
           </div>
-          <div class="section-header">
-            <h2 class="section-title">Recent Sessions</h2>
-            <span class="section-meta" id="progress-count-meta"></span>
-          </div>
-          <div id="progress-entries" class="workout-groups"></div>
         </div>
       </section>
     </main>
@@ -536,7 +587,7 @@
         <div class="setting-row">
           <div>
             <div class="setting-label">App Updates</div>
-            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.0</span></div>
+            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.2</span></div>
           </div>
           <button type="button" id="check-update-btn" class="secondary-btn">Check Now</button>
         </div>
@@ -572,7 +623,7 @@
           <button type="button" id="clear-all-btn" class="danger-btn small">Clear</button>
         </div>
       </div>
-      <p class="storage-note">IronLog <span id="settings-version-text">v2.0</span> · Stored privately on your iPhone, 100% offline.</p>
+      <p class="storage-note">IronLog <span id="settings-version-text">v2.2</span> · Stored privately on your iPhone, 100% offline.</p>
     </div>
   </div>
 
@@ -588,6 +639,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=2.0"></script>
+  <script src="app.js?v=2.2"></script>
 </body>
 </html>
