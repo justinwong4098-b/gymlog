@@ -1,0 +1,2828 @@
+(() => {
+  'use strict';
+
+  const APP_VERSION = 'v1.9';
+  const STORAGE_KEY = 'ironlog_sets_v1';
+  const SETTINGS_KEY = 'ironlog_settings_v1';
+  const TEMPLATES_KEY = 'ironlog_templates_v1';
+  const DAY_NAMES_KEY = 'ironlog_day_names_v1';
+  const ACTIVE_PLAN_KEY = 'ironlog_active_plan_v1';
+  const CHECKINS_KEY = 'ironlog_checkins_v1';
+
+  const TEMPLATE_COLORS = [
+    { id: 'amber',  label: 'Amber',  hex: '#f59e0b', bg: 'rgba(245, 158, 11, 0.15)', border: 'rgba(245, 158, 11, 0.45)' },
+    { id: 'blue',   label: 'Blue',   hex: '#38bdf8', bg: 'rgba(56, 189, 248, 0.15)', border: 'rgba(56, 189, 248, 0.45)' },
+    { id: 'green',  label: 'Green',  hex: '#22c55e', bg: 'rgba(34, 197, 94, 0.15)',  border: 'rgba(34, 197, 94, 0.45)' },
+    { id: 'rose',   label: 'Rose',   hex: '#fb7185', bg: 'rgba(251, 113, 133, 0.15)', border: 'rgba(251, 113, 133, 0.45)' },
+    { id: 'purple', label: 'Purple', hex: '#a78bfa', bg: 'rgba(167, 139, 250, 0.15)', border: 'rgba(167, 139, 250, 0.45)' },
+    { id: 'teal',   label: 'Teal',   hex: '#2dd4bf', bg: 'rgba(45, 212, 191, 0.15)', border: 'rgba(45, 212, 191, 0.45)' },
+    { id: 'silver', label: 'Silver', hex: '#e4e4e7', bg: 'rgba(228, 228, 231, 0.14)', border: 'rgba(228, 228, 231, 0.4)' }
+  ];
+
+  const SET_TYPE_META = {
+    top: { label: 'Top Set', short: 'Top', badgeClass: 'badge-top' },
+    backoff: { label: 'Backoff', short: 'Backoff', badgeClass: 'badge-backoff' },
+    normal: { label: 'Normal', short: 'Normal', badgeClass: 'badge-normal' }
+  };
+
+  // --- State ---
+  let sets = loadSets();
+  let settings = loadSettings();
+  let templates = loadTemplates();
+  let dayNames = loadDayNames();
+  let checkins = loadCheckins();
+  let activePlan = loadActivePlan();
+  let pendingTemplateDateKey = null;
+  let pendingTemplateExercises = [];
+  let editingTemplateId = null;
+  let selectedTemplateColor = 'amber';
+  let activeTab = 'log';
+  let reviewScope = 'day'; // 'day' | 'week'
+  let reviewDateKey = getTodayKey();
+  let selectedSetType = 'normal';
+  let editSetType = 'normal';
+  let historyFilterType = 'all';
+  let historySearchQuery = '';
+  let toastTimer = null;
+  let swRegistration = null;
+  let isReloadingForUpdate = false;
+  let lastUpdateCheckAt = 0;
+
+  // --- DOM Elements ---
+  const headerTitle = document.getElementById('header-title');
+  const headerSubtitle = document.getElementById('header-subtitle');
+  const appVersionBadge = document.getElementById('app-version-badge');
+  const settingsVersionText = document.getElementById('settings-version-text');
+  const settingsVersionInline = document.getElementById('settings-version-inline');
+  const checkUpdateBtn = document.getElementById('check-update-btn');
+  const unitToggleBtn = document.getElementById('unit-toggle-btn');
+  const unitLabel = document.getElementById('unit-label');
+  const modalUnitBtn = document.getElementById('modal-unit-btn');
+
+  const setForm = document.getElementById('set-form');
+  const workoutInput = document.getElementById('workout-input');
+  const clearWorkoutBtn = document.getElementById('clear-workout-btn');
+  const workoutSuggestions = document.getElementById('workout-suggestions');
+  const weightInput = document.getElementById('weight-input');
+  const repsInput = document.getElementById('reps-input');
+  const remarkInput = document.getElementById('remark-input');
+  const todaySummaryMeta = document.getElementById('today-summary-meta');
+  const todayDayNamePill = document.getElementById('today-day-name-pill');
+  const todayList = document.getElementById('today-list');
+  const saveTodayTemplateBtn = document.getElementById('save-today-template-btn');
+
+  const activePlanCard = document.getElementById('active-plan-card');
+  const activePlanName = document.getElementById('active-plan-name');
+  const activePlanProgress = document.getElementById('active-plan-progress');
+  const activePlanList = document.getElementById('active-plan-list');
+  const exitPlanBtn = document.getElementById('exit-plan-btn');
+  const planNextBar = document.getElementById('plan-next-bar');
+  const planNextBtn = document.getElementById('plan-next-btn');
+
+  const templatesList = document.getElementById('templates-list');
+  const templatesSummaryMeta = document.getElementById('templates-summary-meta');
+  const newTemplateBtn = document.getElementById('new-template-btn');
+
+  const reviewScopeControl = document.getElementById('review-scope-control');
+  const reviewDateNav = document.getElementById('review-date-nav');
+  const reviewPrevDayBtn = document.getElementById('review-prev-day-btn');
+  const reviewNextDayBtn = document.getElementById('review-next-day-btn');
+  const reviewDateLabel = document.getElementById('review-date-label');
+  const reviewDateSub = document.getElementById('review-date-sub');
+  const reviewGoalPills = document.getElementById('review-goal-pills');
+  const reviewCheckinCard = document.getElementById('review-checkin-card');
+  const checkinBodyweightInput = document.getElementById('checkin-bodyweight');
+  const pasteBwBtn = document.getElementById('paste-bw-btn');
+  const checkinBwRef = document.getElementById('checkin-bw-ref');
+  const checkinJointsPills = document.getElementById('checkin-joints-pills');
+  const checkinNoteInput = document.getElementById('checkin-note');
+  const promptLangBtn = document.getElementById('prompt-lang-btn');
+  const geminiSummaryMeta = document.getElementById('gemini-summary-meta');
+  const geminiPromptPreview = document.getElementById('gemini-prompt-preview');
+  const copyGeminiBtn = document.getElementById('copy-gemini-btn');
+  const copyOpenGeminiBtn = document.getElementById('copy-open-gemini-btn');
+
+  const saveTemplateModal = document.getElementById('save-template-modal');
+  const saveTemplateTitle = document.getElementById('save-template-title');
+  const saveTemplateForm = document.getElementById('save-template-form');
+  const saveTemplateCloseBtn = document.getElementById('save-template-close-btn');
+  const templateNameInput = document.getElementById('template-name-input');
+  const templateColorPicker = document.getElementById('template-color-picker');
+  const templateExCountLabel = document.getElementById('template-ex-count-label');
+  const templateAddExerciseInput = document.getElementById('template-add-exercise-input');
+  const templateAddExerciseBtn = document.getElementById('template-add-exercise-btn');
+  const templateExSuggestions = document.getElementById('template-ex-suggestions');
+  const templateEditorList = document.getElementById('template-editor-list');
+  const saveToTemplatesRow = document.getElementById('save-to-templates-row');
+  const saveToTemplatesCheckbox = document.getElementById('save-to-templates-checkbox');
+  const saveTemplateSubmitBtn = document.getElementById('save-template-submit-btn');
+
+  const historySearch = document.getElementById('history-search');
+  const historyTypeFilters = document.getElementById('history-type-filters');
+  const historyList = document.getElementById('history-list');
+
+  const progressWorkoutSelect = document.getElementById('progress-workout-select');
+  const progressContent = document.getElementById('progress-content');
+  const progressStats = document.getElementById('progress-stats');
+  const progressChart = document.getElementById('progress-chart');
+  const progressEntries = document.getElementById('progress-entries');
+  const progressCountMeta = document.getElementById('progress-count-meta');
+
+  const editModal = document.getElementById('edit-modal');
+  const editForm = document.getElementById('edit-form');
+  const editIdInput = document.getElementById('edit-id');
+  const editWorkoutInput = document.getElementById('edit-workout');
+  const editWeightInput = document.getElementById('edit-weight');
+  const editRepsInput = document.getElementById('edit-reps');
+  const editRemarkInput = document.getElementById('edit-remark');
+  const editUnitLabel = document.getElementById('edit-unit-label');
+  const editCloseBtn = document.getElementById('edit-close-btn');
+  const editDeleteBtn = document.getElementById('edit-delete-btn');
+  const editTypeControl = document.getElementById('edit-type-control');
+
+  const backupModal = document.getElementById('backup-modal');
+  const backupOpenBtn = document.getElementById('backup-open-btn');
+  const backupCloseBtn = document.getElementById('backup-close-btn');
+  const exportBtn = document.getElementById('export-btn');
+  const importInput = document.getElementById('import-input');
+  const clearAllBtn = document.getElementById('clear-all-btn');
+
+  const toastEl = document.getElementById('toast');
+
+  // --- Storage ---
+  function loadSets() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveSets() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(sets));
+  }
+
+  function loadSettings() {
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return {
+        unit: parsed.unit === 'lb' ? 'lb' : 'kg',
+        goal: typeof parsed.goal === 'string' && parsed.goal ? parsed.goal : 'Hypertrophy',
+        promptLang: parsed.promptLang === 'en' ? 'en' : 'zh'
+      };
+    } catch {
+      return { unit: 'kg', goal: 'Hypertrophy', promptLang: 'zh' };
+    }
+  }
+
+  function saveSettings() {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  }
+
+  function extractOrderedExercises(list) {
+    const out = [];
+    const seen = new Set();
+    for (const item of list) {
+      const name = typeof item === 'string' ? item : item && item.workout;
+      if (!name) continue;
+      const clean = normalizeWorkoutName(name);
+      const key = clean.toLowerCase();
+      if (clean && !seen.has(key)) {
+        seen.add(key);
+        out.push(clean);
+      }
+    }
+    return out;
+  }
+
+  function getColorMeta(colorId) {
+    return TEMPLATE_COLORS.find((c) => c.id === colorId) || TEMPLATE_COLORS[0];
+  }
+
+  function getNextAutoColorId() {
+    const used = new Set(templates.map((t) => t.color));
+    const unused = TEMPLATE_COLORS.find((c) => !used.has(c.id));
+    return unused ? unused.id : TEMPLATE_COLORS[templates.length % TEMPLATE_COLORS.length].id;
+  }
+
+  function getColorStyleVars(colorId) {
+    const c = getColorMeta(colorId);
+    return `--tpl-color:${c.hex};--tpl-bg:${c.bg};--tpl-border:${c.border};`;
+  }
+
+  function getColorForWorkoutDayName(dayName) {
+    if (!dayName) return TEMPLATE_COLORS[0];
+    const match = templates.find((t) => t.name.toLowerCase() === dayName.toLowerCase());
+    return getColorMeta(match ? match.color : 'amber');
+  }
+
+  function loadTemplates() {
+    try {
+      const raw = localStorage.getItem(TEMPLATES_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .map((t, idx) => {
+          if (!t || typeof t.name !== 'string') return null;
+          const exercises = Array.isArray(t.exercises)
+            ? extractOrderedExercises(t.exercises)
+            : Array.isArray(t.items)
+              ? extractOrderedExercises(t.items)
+              : [];
+          if (exercises.length === 0) return null;
+          const fallbackColor = TEMPLATE_COLORS[idx % TEMPLATE_COLORS.length].id;
+          return {
+            id: t.id || generateId(),
+            name: normalizeWorkoutName(t.name),
+            color: TEMPLATE_COLORS.some((c) => c.id === t.color) ? t.color : fallbackColor,
+            createdAt: t.createdAt || new Date().toISOString(),
+            exercises
+          };
+        })
+        .filter(Boolean);
+    } catch {
+      return [];
+    }
+  }
+
+  function saveTemplates() {
+    localStorage.setItem(TEMPLATES_KEY, JSON.stringify(templates));
+  }
+
+  function loadDayNames() {
+    try {
+      const raw = localStorage.getItem(DAY_NAMES_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveDayNames() {
+    localStorage.setItem(DAY_NAMES_KEY, JSON.stringify(dayNames));
+  }
+
+  function loadCheckins() {
+    try {
+      const raw = localStorage.getItem(CHECKINS_KEY);
+      if (!raw) return {};
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function saveCheckins() {
+    localStorage.setItem(CHECKINS_KEY, JSON.stringify(checkins));
+  }
+
+  function loadActivePlan() {
+    try {
+      const raw = localStorage.getItem(ACTIVE_PLAN_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed.name !== 'string') return null;
+      const exercises = Array.isArray(parsed.exercises)
+        ? extractOrderedExercises(parsed.exercises)
+        : Array.isArray(parsed.items)
+          ? extractOrderedExercises(parsed.items)
+          : [];
+      if (exercises.length === 0) return null;
+      const todayKey = getTodayKey();
+      const sameDay = parsed.startedDate === todayKey;
+      const safeIndex =
+        Number.isInteger(parsed.activeIndex) &&
+        parsed.activeIndex >= 0 &&
+        parsed.activeIndex < exercises.length
+          ? parsed.activeIndex
+          : 0;
+      return {
+        name: parsed.name,
+        color: TEMPLATE_COLORS.some((c) => c.id === parsed.color) ? parsed.color : 'amber',
+        exercises,
+        startedDate: todayKey,
+        activeIndex: safeIndex,
+        manualDone: sameDay && Array.isArray(parsed.manualDone) ? parsed.manualDone : []
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function saveActivePlan() {
+    if (!activePlan) {
+      localStorage.removeItem(ACTIVE_PLAN_KEY);
+    } else {
+      localStorage.setItem(ACTIVE_PLAN_KEY, JSON.stringify(activePlan));
+    }
+  }
+
+  // --- Helpers ---
+  function getTodayKey(date = new Date()) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function formatDisplayDate(dateKey) {
+    const todayKey = getTodayKey();
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    const yesterdayKey = getTodayKey(yesterday);
+
+    if (dateKey === todayKey) return 'Today';
+    if (dateKey === yesterdayKey) return 'Yesterday';
+
+    const [y, m, d] = dateKey.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    return dt.toLocaleDateString(undefined, {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      year: dt.getFullYear() !== new Date().getFullYear() ? 'numeric' : undefined
+    });
+  }
+
+  function formatShortDate(dateKey) {
+    const [, m, d] = dateKey.split('-').map(Number);
+    return `${m}/${d}`;
+  }
+
+  function formatTime(isoString) {
+    try {
+      return new Date(isoString).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit'
+      });
+    } catch {
+      return '';
+    }
+  }
+
+  function formatWeight(num) {
+    const n = Number(num);
+    if (!Number.isFinite(n)) return '0';
+    return Number.isInteger(n) ? String(n) : String(parseFloat(n.toFixed(2)));
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function generateId() {
+    if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+      return window.crypto.randomUUID();
+    }
+    return `set_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+  }
+
+  function normalizeWorkoutName(name) {
+    return name.trim().replace(/\s+/g, ' ');
+  }
+
+  function showToast(message) {
+    toastEl.textContent = message;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      toastEl.classList.remove('show');
+    }, 1800);
+  }
+
+  function getUniqueWorkouts() {
+    // Ordered by most recently logged
+    const seen = new Map();
+    const sorted = [...sets].sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    for (const s of sorted) {
+      const key = s.workout.toLowerCase();
+      if (!seen.has(key)) {
+        seen.set(key, s.workout);
+      }
+    }
+    return Array.from(seen.values());
+  }
+
+  // --- Unit Management ---
+  function applyUnitUI() {
+    const u = settings.unit;
+    unitLabel.textContent = u;
+    modalUnitBtn.textContent = u;
+    document.querySelectorAll('.dynamic-unit').forEach((el) => {
+      el.textContent = u;
+    });
+
+    const stepVal = u === 'lb' ? 5 : 2.5;
+    document.querySelectorAll('.step-btn[data-step="weight"]').forEach((btn) => {
+      const sign = Number(btn.dataset.delta) < 0 ? -1 : 1;
+      btn.dataset.delta = String(sign * stepVal);
+    });
+  }
+
+  function toggleUnit() {
+    settings.unit = settings.unit === 'kg' ? 'lb' : 'kg';
+    saveSettings();
+    applyUnitUI();
+    showToast(`Unit switched to ${settings.unit.toUpperCase()}`);
+  }
+
+  // --- Header & Tabs ---
+  function updateHeader() {
+    if (activeTab === 'log') {
+      headerTitle.textContent = 'Today';
+      headerSubtitle.textContent = new Date().toLocaleDateString(undefined, {
+        weekday: 'long',
+        month: 'short',
+        day: 'numeric'
+      });
+    } else if (activeTab === 'templates') {
+      headerTitle.textContent = 'Templates';
+      headerSubtitle.textContent = `${templates.length} saved ${templates.length === 1 ? 'template' : 'templates'}`;
+    } else if (activeTab === 'review') {
+      headerTitle.textContent = 'Review';
+      headerSubtitle.textContent =
+        reviewScope === 'week' ? 'Last 7 days · Gemini report' : 'Daily check-in · Gemini coach';
+    } else if (activeTab === 'history') {
+      headerTitle.textContent = 'History';
+      headerSubtitle.textContent = `${sets.length} total ${sets.length === 1 ? 'set' : 'sets'} logged`;
+    } else {
+      headerTitle.textContent = 'Progress';
+      const count = getUniqueWorkouts().length;
+      headerSubtitle.textContent = `${count} tracked ${count === 1 ? 'workout' : 'workouts'}`;
+    }
+  }
+
+  function switchTab(tab) {
+    activeTab = tab;
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      const isActive = btn.dataset.tab === tab;
+      btn.classList.toggle('active', isActive);
+      if (isActive) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    });
+
+    document.querySelectorAll('.view').forEach((v) => {
+      v.classList.toggle('active', v.id === `view-${tab}`);
+    });
+
+    updateHeader();
+    if (tab === 'log') renderLogView();
+    if (tab === 'templates') renderTemplatesView();
+    if (tab === 'review') renderReviewView();
+    if (tab === 'history') renderHistoryView();
+    if (tab === 'progress') renderProgressView();
+  }
+
+  // --- Form Controls ---
+  function setFormType(type) {
+    selectedSetType = type;
+    document.querySelectorAll('#set-form .seg-btn').forEach((btn) => {
+      const active = btn.dataset.type === type;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-checked', String(active));
+    });
+  }
+
+  function setEditFormType(type) {
+    editSetType = type;
+    editTypeControl.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.type === type);
+    });
+  }
+
+  function updateClearWorkoutBtn() {
+    clearWorkoutBtn.classList.toggle('hidden', workoutInput.value.trim().length === 0);
+  }
+
+  function prefillFromWorkout(workoutName) {
+    workoutInput.value = workoutName;
+    updateClearWorkoutBtn();
+
+    // Find most recent set of this workout to prefill weight & reps conveniently
+    const recent = [...sets]
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .find((s) => s.workout.toLowerCase() === workoutName.toLowerCase());
+
+    if (recent) {
+      weightInput.value = formatWeight(recent.weight);
+      repsInput.value = String(recent.reps);
+    }
+
+    renderWorkoutSuggestions();
+    weightInput.focus();
+  }
+
+  function renderWorkoutSuggestions() {
+    const query = workoutInput.value.trim().toLowerCase();
+    const recentWorkouts = getUniqueWorkouts();
+    const filtered = query
+      ? recentWorkouts.filter((w) => w.toLowerCase().includes(query)).slice(0, 8)
+      : recentWorkouts.slice(0, 8);
+
+    if (filtered.length === 0) {
+      workoutSuggestions.innerHTML = '';
+      return;
+    }
+
+    workoutSuggestions.innerHTML = filtered
+      .map((name) => {
+        const isSelected = name.toLowerCase() === query;
+        return `<button type="button" class="chip ${isSelected ? 'selected' : ''}" data-workout="${escapeHtml(name)}">${escapeHtml(name)}</button>`;
+      })
+      .join('');
+  }
+
+  // --- Rendering Shared Set Rows ---
+  function renderSetRowHtml(set, indexNumber) {
+    const meta = SET_TYPE_META[set.setType] || SET_TYPE_META.normal;
+    const unit = set.unit || 'kg';
+    const remarkHtml = set.remark
+      ? `<div class="set-remark">${escapeHtml(set.remark)}</div>`
+      : '';
+
+    return `
+      <div class="set-row" data-set-id="${escapeHtml(set.id)}">
+        <div class="set-left">
+          <span class="set-index">${indexNumber}</span>
+          <div class="set-main">
+            <div class="set-metrics">
+              <span class="set-weight">${formatWeight(set.weight)} ${escapeHtml(unit)}</span>
+              <span class="set-x">×</span>
+              <span class="set-reps">${set.reps} ${set.reps === 1 ? 'rep' : 'reps'}</span>
+            </div>
+            ${remarkHtml}
+          </div>
+        </div>
+        <div class="set-right">
+          <span class="badge ${meta.badgeClass}">${meta.short}</span>
+          <span class="set-time">${formatTime(set.createdAt)}</span>
+        </div>
+      </div>
+    `;
+  }
+
+  function groupSetsByWorkout(setList) {
+    const groups = [];
+    const map = new Map();
+
+    // Sort chronologically ascending within a day so Set 1, Set 2, Set 3 read naturally
+    const chronological = [...setList].sort(
+      (a, b) => new Date(a.createdAt) - new Date(b.createdAt)
+    );
+
+    for (const s of chronological) {
+      const key = s.workout.toLowerCase();
+      if (!map.has(key)) {
+        const group = { name: s.workout, sets: [] };
+        map.set(key, group);
+        groups.push(group);
+      }
+      map.get(key).sets.push(s);
+    }
+
+    // Show the most recently worked exercise at the top for quick viewing
+    groups.reverse();
+    return groups;
+  }
+
+  // --- Active Plan / Exercise-Level Follow Logic ---
+  function getLatestSetForWorkout(workoutName) {
+    const key = workoutName.toLowerCase();
+    return [...sets]
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .find((s) => s.workout.toLowerCase() === key);
+  }
+
+  function getLastSessionReference(workoutName) {
+    const key = workoutName.toLowerCase();
+    const todayKey = getTodayKey();
+    const matching = sets.filter((s) => s.workout.toLowerCase() === key);
+    if (matching.length === 0) return null;
+
+    // Prefer most recent previous day; fall back to today if only logged today
+    const prevDays = matching.filter((s) => s.date !== todayKey);
+    const pool = prevDays.length > 0 ? prevDays : matching;
+    const latestDate = pool.reduce((max, s) => (s.date > max ? s.date : max), pool[0].date);
+    const daySets = pool.filter((s) => s.date === latestDate);
+
+    // Highlight best top set, or heaviest set from that session
+    const topSets = daySets.filter((s) => s.setType === 'top');
+    const highlight = (topSets.length > 0 ? topSets : daySets).reduce((best, cur) =>
+      cur.weight > best.weight ? cur : best
+    );
+    return {
+      set: highlight,
+      totalSets: daySets.length
+    };
+  }
+
+  function getTodaySetCountForWorkout(workoutName) {
+    const todayKey = getTodayKey();
+    const key = workoutName.toLowerCase();
+    return sets.filter((s) => s.date === todayKey && s.workout.toLowerCase() === key).length;
+  }
+
+  function selectPlanExercise(index, shouldFocus = false) {
+    if (!activePlan || !activePlan.exercises[index]) return;
+    activePlan.activeIndex = index;
+    saveActivePlan();
+
+    const workoutName = activePlan.exercises[index];
+    workoutInput.value = workoutName;
+    remarkInput.value = '';
+
+    const recent = getLatestSetForWorkout(workoutName);
+    if (recent) {
+      weightInput.value = formatWeight(recent.weight);
+      repsInput.value = String(recent.reps);
+      setFormType(recent.setType || 'normal');
+      if (recent.unit && recent.unit !== settings.unit) {
+        settings.unit = recent.unit === 'lb' ? 'lb' : 'kg';
+        saveSettings();
+        applyUnitUI();
+      }
+    } else {
+      weightInput.value = '';
+      repsInput.value = '';
+      setFormType('normal');
+    }
+
+    updateClearWorkoutBtn();
+    renderWorkoutSuggestions();
+    renderActivePlan();
+
+    if (shouldFocus) {
+      weightInput.focus();
+    }
+  }
+
+  function startFollowingWorkout(name, exercisesList, colorId) {
+    const exercises = extractOrderedExercises(exercisesList);
+    if (exercises.length === 0) {
+      showToast('No exercises to follow');
+      return;
+    }
+
+    const resolvedColor = colorId
+      ? getColorMeta(colorId).id
+      : getColorForWorkoutDayName(name).id;
+
+    activePlan = {
+      name,
+      color: resolvedColor,
+      exercises,
+      startedDate: getTodayKey(),
+      activeIndex: 0,
+      manualDone: []
+    };
+    saveActivePlan();
+
+    // Auto-label today with this workout name if today isn't named yet
+    const todayKey = getTodayKey();
+    if (!dayNames[todayKey]) {
+      dayNames[todayKey] = name;
+      saveDayNames();
+    }
+
+    switchTab('log');
+    // Always start with the FIRST exercise in the workout routine
+    selectPlanExercise(0, false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    showToast(`Following "${name}" · Start: ${exercises[0]}`);
+  }
+
+  function startFollowingDate(dateKey) {
+    const daySets = sets
+      .filter((s) => s.date === dateKey)
+      .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+    if (daySets.length === 0) return;
+    const planName = dayNames[dateKey] || formatDisplayDate(dateKey);
+    const matchedColor = getColorForWorkoutDayName(dayNames[dateKey]).id;
+    startFollowingWorkout(planName, daySets, matchedColor);
+  }
+
+  function exitActivePlan() {
+    activePlan = null;
+    saveActivePlan();
+    renderActivePlan();
+    showToast('Exited routine');
+  }
+
+  function toggleManualExerciseDone(workoutName) {
+    if (!activePlan) return;
+    const key = workoutName.toLowerCase();
+    const exists = activePlan.manualDone.includes(key);
+    if (exists) {
+      activePlan.manualDone = activePlan.manualDone.filter((k) => k !== key);
+    } else {
+      activePlan.manualDone.push(key);
+    }
+    saveActivePlan();
+    renderActivePlan();
+  }
+
+  function getNextUnfinishedExerciseIndex() {
+    if (!activePlan) return -1;
+    const isDone = (ex) =>
+      getTodaySetCountForWorkout(ex) > 0 || activePlan.manualDone.includes(ex.toLowerCase());
+
+    for (let i = activePlan.activeIndex + 1; i < activePlan.exercises.length; i++) {
+      if (!isDone(activePlan.exercises[i])) return i;
+    }
+    for (let i = 0; i < activePlan.exercises.length; i++) {
+      if (i !== activePlan.activeIndex && !isDone(activePlan.exercises[i])) return i;
+    }
+    return -1;
+  }
+
+  function renderActivePlan() {
+    if (!activePlan || !Array.isArray(activePlan.exercises) || activePlan.exercises.length === 0) {
+      activePlanCard.classList.add('hidden');
+      return;
+    }
+
+    activePlanCard.classList.remove('hidden');
+    const planColor = getColorMeta(activePlan.color);
+    activePlanCard.style.setProperty('--tpl-color', planColor.hex);
+    activePlanCard.style.setProperty('--tpl-bg', planColor.bg);
+    activePlanCard.style.setProperty('--tpl-border', planColor.border);
+    activePlanName.textContent = activePlan.name;
+
+    const currentTyped = workoutInput.value.trim().toLowerCase();
+    let doneCount = 0;
+
+    activePlanList.innerHTML = activePlan.exercises
+      .map((exName, idx) => {
+        const todayCount = getTodaySetCountForWorkout(exName);
+        const manual = activePlan.manualDone.includes(exName.toLowerCase());
+        const isDone = todayCount > 0 || manual;
+        if (isDone) doneCount++;
+
+        const isCurrent =
+          currentTyped === exName.toLowerCase() ||
+          (!currentTyped && idx === activePlan.activeIndex);
+
+        const ref = getLastSessionReference(exName);
+        let refText = 'No previous record';
+        if (ref) {
+          const typeTag = ref.set.setType === 'top' ? ' Top' : '';
+          refText = `Last: ${formatWeight(ref.set.weight)} ${escapeHtml(ref.set.unit || 'kg')} × ${ref.set.reps}${typeTag} (${ref.totalSets} ${ref.totalSets === 1 ? 'set' : 'sets'})`;
+        }
+
+        const countLabel =
+          todayCount > 0 ? `${todayCount} ${todayCount === 1 ? 'set' : 'sets'}` : '0 sets';
+
+        return `
+          <div class="plan-row ${isDone ? 'done' : ''} ${isCurrent ? 'current' : ''}" data-plan-index="${idx}">
+            <div class="plan-row-left">
+              <button type="button" class="plan-check-btn" data-plan-check="${escapeHtml(exName)}" aria-label="Toggle exercise done">${isDone ? '✓' : idx + 1}</button>
+              <div class="plan-row-info">
+                <div class="plan-row-workout">${escapeHtml(exName)}</div>
+                <div class="plan-row-meta">${refText}</div>
+              </div>
+            </div>
+            <span class="plan-sets-count ${todayCount > 0 ? 'has-sets' : ''}">${countLabel}</span>
+          </div>
+        `;
+      })
+      .join('');
+
+    activePlanProgress.textContent = `${doneCount} / ${activePlan.exercises.length}`;
+
+    const nextIdx = getNextUnfinishedExerciseIndex();
+    if (nextIdx !== -1 && activePlan.exercises[nextIdx]) {
+      planNextBar.classList.remove('hidden');
+      planNextBtn.textContent = `Next → ${activePlan.exercises[nextIdx]}`;
+      planNextBtn.dataset.nextIndex = String(nextIdx);
+    } else {
+      planNextBar.classList.add('hidden');
+    }
+  }
+
+  // --- Name Day & Create / Edit Template Modal ---
+  function renderTemplateColorPicker() {
+    templateColorPicker.innerHTML = TEMPLATE_COLORS.map((c) => {
+      const isSelected = c.id === selectedTemplateColor;
+      return `<button type="button" class="color-swatch ${isSelected ? 'selected' : ''}" data-color-id="${c.id}" style="--swatch-color:${c.hex}" aria-label="${c.label}" aria-checked="${isSelected}" role="radio" title="${c.label}"></button>`;
+    }).join('');
+  }
+
+  function renderTemplateEditorExercises() {
+    const count = pendingTemplateExercises.length;
+    templateExCountLabel.textContent = `${count} ${count === 1 ? 'exercise' : 'exercises'}`;
+
+    // Quick-add suggestions from logged history (excluding already-added ones)
+    const addedSet = new Set(pendingTemplateExercises.map((e) => e.toLowerCase()));
+    const query = templateAddExerciseInput.value.trim().toLowerCase();
+    const candidates = getUniqueWorkouts()
+      .filter((w) => !addedSet.has(w.toLowerCase()))
+      .filter((w) => !query || w.toLowerCase().includes(query))
+      .slice(0, 8);
+
+    templateExSuggestions.innerHTML = candidates
+      .map(
+        (name) =>
+          `<button type="button" class="chip" data-tpl-suggest="${escapeHtml(name)}">+ ${escapeHtml(name)}</button>`
+      )
+      .join('');
+
+    if (count === 0) {
+      templateEditorList.innerHTML =
+        '<div class="tpl-editor-empty">Add at least 1 exercise above (in the order you train them).</div>';
+      return;
+    }
+
+    templateEditorList.innerHTML = pendingTemplateExercises
+      .map(
+        (exName, idx) => `
+          <div class="tpl-editor-item">
+            <div class="tpl-editor-left">
+              <span class="tpl-editor-num">${idx + 1}</span>
+              <span class="tpl-editor-name">${escapeHtml(exName)}</span>
+            </div>
+            <div class="tpl-editor-controls">
+              <button type="button" class="tpl-ctrl-btn" data-tpl-move-up="${idx}" ${idx === 0 ? 'disabled' : ''} aria-label="Move up">↑</button>
+              <button type="button" class="tpl-ctrl-btn" data-tpl-move-down="${idx}" ${idx === count - 1 ? 'disabled' : ''} aria-label="Move down">↓</button>
+              <button type="button" class="tpl-ctrl-btn danger" data-tpl-remove="${idx}" aria-label="Remove">✕</button>
+            </div>
+          </div>
+        `
+      )
+      .join('');
+  }
+
+  function addExerciseToPendingTemplate(rawName) {
+    const clean = normalizeWorkoutName(rawName);
+    if (!clean) return false;
+    if (pendingTemplateExercises.some((e) => e.toLowerCase() === clean.toLowerCase())) {
+      showToast('Already in template');
+      return false;
+    }
+    pendingTemplateExercises.push(clean);
+    templateAddExerciseInput.value = '';
+    renderTemplateEditorExercises();
+    return true;
+  }
+
+  function openCreateTemplateModal() {
+    editingTemplateId = null;
+    pendingTemplateDateKey = null;
+    pendingTemplateExercises = [];
+    selectedTemplateColor = getNextAutoColorId();
+
+    saveTemplateTitle.textContent = 'New Template';
+    saveTemplateSubmitBtn.textContent = 'Create Template';
+    saveToTemplatesRow.classList.add('hidden');
+    templateNameInput.value = '';
+    templateAddExerciseInput.value = '';
+
+    renderTemplateColorPicker();
+    renderTemplateEditorExercises();
+
+    saveTemplateModal.classList.remove('hidden');
+    setTimeout(() => {
+      templateNameInput.focus();
+    }, 30);
+  }
+
+  function openSaveTemplateModal(dateKey, sourceSets) {
+    const sorted = [...sourceSets].sort(
+      (a, b) => new Date(a.createdAt) - new Date(b.createdAt)
+    );
+    const exercises = extractOrderedExercises(sorted);
+    if (exercises.length === 0) {
+      showToast('No exercises to save');
+      return;
+    }
+
+    editingTemplateId = null;
+    pendingTemplateDateKey = dateKey;
+    pendingTemplateExercises = exercises;
+
+    const existingDayName = dayNames[dateKey] || '';
+    const existingTpl = existingDayName
+      ? templates.find((t) => t.name.toLowerCase() === existingDayName.toLowerCase())
+      : null;
+
+    selectedTemplateColor = existingTpl ? existingTpl.color : getNextAutoColorId();
+    templateAddExerciseInput.value = '';
+    renderTemplateColorPicker();
+    renderTemplateEditorExercises();
+
+    saveTemplateTitle.textContent = 'Name Workout & Save';
+    saveTemplateSubmitBtn.textContent = 'Save';
+    saveToTemplatesRow.classList.remove('hidden');
+    templateNameInput.value = existingDayName;
+    saveToTemplatesCheckbox.checked = true;
+
+    saveTemplateModal.classList.remove('hidden');
+    setTimeout(() => {
+      templateNameInput.focus();
+      templateNameInput.select();
+    }, 30);
+  }
+
+  function openEditTemplateModal(templateId) {
+    const tpl = templates.find((t) => t.id === templateId);
+    if (!tpl) return;
+
+    editingTemplateId = tpl.id;
+    pendingTemplateDateKey = null;
+    pendingTemplateExercises = [...tpl.exercises];
+    selectedTemplateColor = getColorMeta(tpl.color).id;
+    templateAddExerciseInput.value = '';
+
+    renderTemplateColorPicker();
+    renderTemplateEditorExercises();
+
+    saveTemplateTitle.textContent = 'Edit Template';
+    saveTemplateSubmitBtn.textContent = 'Save Changes';
+    saveToTemplatesRow.classList.add('hidden');
+    templateNameInput.value = tpl.name;
+
+    saveTemplateModal.classList.remove('hidden');
+    setTimeout(() => {
+      templateNameInput.focus();
+      templateNameInput.select();
+    }, 30);
+  }
+
+  function closeSaveTemplateModal() {
+    saveTemplateModal.classList.add('hidden');
+    editingTemplateId = null;
+    pendingTemplateDateKey = null;
+    pendingTemplateExercises = [];
+    templateAddExerciseInput.value = '';
+  }
+
+  function handleSaveTemplateSubmit(e) {
+    e.preventDefault();
+    const name = normalizeWorkoutName(templateNameInput.value);
+    if (!name) {
+      templateNameInput.focus();
+      showToast('Enter a template name');
+      return;
+    }
+
+    // Auto-include any text typed in the "Add exercise" box that user didn't tap Add on yet
+    if (templateAddExerciseInput.value.trim()) {
+      addExerciseToPendingTemplate(templateAddExerciseInput.value);
+    }
+
+    const creatingDirectTemplate = !editingTemplateId && !pendingTemplateDateKey;
+    const needsExercises = editingTemplateId || creatingDirectTemplate || saveToTemplatesCheckbox.checked;
+
+    if (needsExercises && pendingTemplateExercises.length === 0) {
+      templateAddExerciseInput.focus();
+      showToast('Add at least 1 exercise');
+      return;
+    }
+
+    // Mode 1: Editing an existing saved template (name, color, and exercises)
+    if (editingTemplateId) {
+      const tpl = templates.find((t) => t.id === editingTemplateId);
+      if (tpl) {
+        const oldName = tpl.name;
+        tpl.name = name;
+        tpl.color = selectedTemplateColor;
+        tpl.exercises = [...pendingTemplateExercises];
+        saveTemplates();
+
+        if (activePlan && activePlan.name.toLowerCase() === oldName.toLowerCase()) {
+          activePlan.name = name;
+          activePlan.color = selectedTemplateColor;
+          activePlan.exercises = [...pendingTemplateExercises];
+          if (activePlan.activeIndex >= activePlan.exercises.length) {
+            activePlan.activeIndex = 0;
+          }
+          saveActivePlan();
+        }
+      }
+      closeSaveTemplateModal();
+      refreshActiveView();
+      showToast(`Updated "${name}"`);
+      return;
+    }
+
+    // Mode 2: Creating a brand-new template directly from Templates tab
+    if (creatingDirectTemplate) {
+      const existing = templates.find((t) => t.name.toLowerCase() === name.toLowerCase());
+      if (existing) {
+        existing.name = name;
+        existing.color = selectedTemplateColor;
+        existing.exercises = [...pendingTemplateExercises];
+        existing.createdAt = new Date().toISOString();
+      } else {
+        templates.unshift({
+          id: generateId(),
+          name,
+          color: selectedTemplateColor,
+          createdAt: new Date().toISOString(),
+          exercises: [...pendingTemplateExercises]
+        });
+      }
+      saveTemplates();
+      closeSaveTemplateModal();
+      refreshActiveView();
+      showToast(`Created template "${name}"`);
+      return;
+    }
+
+    // Mode 3: Naming a day & optionally saving to Templates
+    if (pendingTemplateDateKey) {
+      dayNames[pendingTemplateDateKey] = name;
+      saveDayNames();
+    }
+
+    if (saveToTemplatesCheckbox.checked) {
+      const existing = templates.find((t) => t.name.toLowerCase() === name.toLowerCase());
+      if (existing) {
+        existing.name = name;
+        existing.color = selectedTemplateColor;
+        existing.exercises = [...pendingTemplateExercises];
+        existing.createdAt = new Date().toISOString();
+      } else {
+        templates.unshift({
+          id: generateId(),
+          name,
+          color: selectedTemplateColor,
+          createdAt: new Date().toISOString(),
+          exercises: [...pendingTemplateExercises]
+        });
+      }
+      saveTemplates();
+    }
+
+    if (activePlan && pendingTemplateDateKey === getTodayKey()) {
+      activePlan.name = name;
+      activePlan.color = selectedTemplateColor;
+      saveActivePlan();
+    }
+
+    closeSaveTemplateModal();
+    refreshActiveView();
+    showToast(
+      saveToTemplatesCheckbox.checked
+        ? `Saved "${name}" to Templates`
+        : `Named workout "${name}"`
+    );
+  }
+
+  // --- TAB 1: LOG VIEW ---
+  function renderLogView() {
+    renderActivePlan();
+    renderWorkoutSuggestions();
+    updateClearWorkoutBtn();
+
+    const todayKey = getTodayKey();
+    const todaySets = sets.filter((s) => s.date === todayKey);
+
+    const todayName = dayNames[todayKey];
+    if (todayName) {
+      const pillColor = getColorForWorkoutDayName(todayName);
+      todayDayNamePill.textContent = todayName;
+      todayDayNamePill.style.setProperty('--tpl-color', pillColor.hex);
+      todayDayNamePill.style.setProperty('--tpl-bg', pillColor.bg);
+      todayDayNamePill.style.setProperty('--tpl-border', pillColor.border);
+      todayDayNamePill.classList.remove('hidden');
+    } else {
+      todayDayNamePill.classList.add('hidden');
+    }
+
+    const topCount = todaySets.filter((s) => s.setType === 'top').length;
+    const summaryParts = [`${todaySets.length} ${todaySets.length === 1 ? 'set' : 'sets'}`];
+    if (topCount > 0) summaryParts.push(`${topCount} top`);
+    todaySummaryMeta.textContent = summaryParts.join(' · ');
+
+    saveTodayTemplateBtn.classList.toggle('hidden', todaySets.length === 0);
+    saveTodayTemplateBtn.textContent = todayName ? 'Edit Name / Save' : 'Name & Save';
+
+    if (todaySets.length === 0) {
+      todayList.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-title">No sets logged today</div>
+          <div class="empty-desc">Enter your workout above, or open Templates / History to follow a previous workout day.</div>
+        </div>
+      `;
+      return;
+    }
+
+    const groups = groupSetsByWorkout(todaySets);
+    todayList.innerHTML = groups
+      .map((g) => {
+        const rows = g.sets.map((s, idx) => renderSetRowHtml(s, idx + 1)).join('');
+        return `
+          <article class="workout-card">
+            <div class="workout-card-header">
+              <h3 class="workout-name-title">${escapeHtml(g.name)}</h3>
+              <button type="button" class="quick-add-btn" data-quick-workout="${escapeHtml(g.name)}">+ Set</button>
+            </div>
+            <div class="set-list">${rows}</div>
+          </article>
+        `;
+      })
+      .join('');
+  }
+
+  // --- TAB 2: TEMPLATES VIEW ---
+  function renderTemplatesView() {
+    templatesSummaryMeta.textContent = `${templates.length} ${templates.length === 1 ? 'template' : 'templates'}`;
+
+    if (templates.length === 0) {
+      const sortedDates = Array.from(new Set(sets.map((s) => s.date))).sort((a, b) =>
+        b.localeCompare(a)
+      );
+      const latestDate = sortedDates[0];
+      const latestLabel = latestDate
+        ? dayNames[latestDate] || formatDisplayDate(latestDate)
+        : '';
+      const quickFollowHtml = latestDate
+        ? `<div style="margin-top:14px"><button type="button" class="mini-action-btn primary" data-follow-date="${escapeHtml(latestDate)}">Follow Latest (${escapeHtml(latestLabel)})</button></div>`
+        : '';
+
+      templatesList.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-title">No saved workouts yet</div>
+          <div class="empty-desc">Finish a workout day, tap "Name &amp; Save" (e.g. Push), and next time tap Follow — no retyping exercise names.</div>
+          ${quickFollowHtml}
+        </div>
+      `;
+      return;
+    }
+
+    templatesList.innerHTML = templates
+      .map((tpl) => {
+        const previewHtml = tpl.exercises
+          .map((exName, idx) => {
+            const ref = getLastSessionReference(exName);
+            const rightText = ref
+              ? `${formatWeight(ref.set.weight)}${escapeHtml(ref.set.unit || 'kg')} × ${ref.set.reps}`
+              : '—';
+            return `
+              <div class="template-ex-line">
+                <span>${idx + 1}. ${escapeHtml(exName)}</span>
+                <span class="template-ex-sets">Last: ${rightText}</span>
+              </div>
+            `;
+          })
+          .join('');
+
+        const colorStyle = getColorStyleVars(tpl.color);
+        return `
+          <article class="template-card" style="${colorStyle}" data-template-id="${escapeHtml(tpl.id)}">
+            <div class="template-card-top">
+              <div>
+                <div class="template-name-row">
+                  <button type="button" class="template-color-dot" data-cycle-color="${escapeHtml(tpl.id)}" title="Tap to change color" aria-label="Change template color"></button>
+                  <h3 class="template-card-name">${escapeHtml(tpl.name)}</h3>
+                </div>
+                <div class="template-card-meta">${tpl.exercises.length} ${tpl.exercises.length === 1 ? 'exercise' : 'exercises'}</div>
+              </div>
+              <button type="button" class="template-follow-btn" data-follow-template="${escapeHtml(tpl.id)}">Follow</button>
+            </div>
+            <div class="template-exercises-preview">${previewHtml}</div>
+            <div class="template-card-actions">
+              <button type="button" class="text-btn" data-edit-template="${escapeHtml(tpl.id)}">Edit</button>
+              <button type="button" class="text-btn" style="color: var(--danger)" data-delete-template="${escapeHtml(tpl.id)}">Delete</button>
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+  }
+
+  // --- TAB 3: REVIEW & GEMINI ANALYSIS ---
+  function shiftDateKey(dateKey, deltaDays) {
+    const [y, m, d] = dateKey.split('-').map(Number);
+    const dt = new Date(y, m - 1, d);
+    dt.setDate(dt.getDate() + deltaDays);
+    return getTodayKey(dt);
+  }
+
+  function getOrCreateCheckin(dateKey) {
+    if (!checkins[dateKey]) {
+      checkins[dateKey] = {
+        bodyweight: null,
+        bodyweightUnit: settings.unit,
+        caffeine: '',
+        carbs: '',
+        fatigue: '',
+        pump: '',
+        effort: '',
+        sleep: '',
+        joints: [],
+        note: ''
+      };
+    }
+    return checkins[dateKey];
+  }
+
+  function getPreviousBodyweightEntry(beforeDateKey) {
+    const keys = Object.keys(checkins)
+      .filter((k) => k < beforeDateKey && Number.isFinite(Number(checkins[k]?.bodyweight)))
+      .sort((a, b) => b.localeCompare(a));
+    if (keys.length === 0) return null;
+    const dk = keys[0];
+    return {
+      date: dk,
+      weight: Number(checkins[dk].bodyweight),
+      unit: checkins[dk].bodyweightUnit || settings.unit
+    };
+  }
+
+  function getPreviousSessionComparison(workoutName, beforeDateKey) {
+    const key = workoutName.toLowerCase();
+    const prevSets = sets.filter(
+      (s) => s.workout.toLowerCase() === key && s.date < beforeDateKey
+    );
+    if (prevSets.length === 0) return null;
+
+    const latestDate = prevSets.reduce((max, s) => (s.date > max ? s.date : max), prevSets[0].date);
+    const sessionSets = prevSets.filter((s) => s.date === latestDate);
+    const topSets = sessionSets.filter((s) => s.setType === 'top');
+    const best = (topSets.length > 0 ? topSets : sessionSets).reduce((b, cur) =>
+      cur.weight > b.weight || (cur.weight === b.weight && cur.reps > b.reps) ? cur : b
+    );
+
+    return {
+      date: latestDate,
+      best,
+      totalSets: sessionSets.length
+    };
+  }
+
+  function buildSingleDayPrompt(dateKey) {
+    const isZh = settings.promptLang === 'zh';
+    const daySets = sets
+      .filter((s) => s.date === dateKey)
+      .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+    const dayName = dayNames[dateKey] || '';
+    const ci = checkins[dateKey] || {};
+    const prevBw = getPreviousBodyweightEntry(dateKey);
+
+    const isToday = dateKey === getTodayKey();
+    const lines = [];
+    if (isZh) {
+      lines.push(
+        isToday
+          ? '以下是今天的訓練紀錄與體感，幫我分析一下：'
+          : `以下是 ${dateKey} 的訓練紀錄與體感，幫我分析一下：`
+      );
+      lines.push('');
+      lines.push('【基本資訊】');
+      lines.push(`- 日期：${dateKey}${dayName ? `（課表：${dayName}）` : ''}`);
+      lines.push(`- 訓練目標：${settings.goal}`);
+    } else {
+      lines.push(
+        isToday
+          ? "Below is today's workout and check-in, please help me analyze it:"
+          : `Below is my workout and check-in for ${dateKey}, please help me analyze it:`
+      );
+      lines.push('');
+      lines.push('[SESSION CONTEXT]');
+      lines.push(`- Date: ${dateKey}${dayName ? ` (Routine: ${dayName})` : ''}`);
+      lines.push(`- Training Goal: ${settings.goal}`);
+    }
+
+    // Body weight & check-in details
+    if (Number.isFinite(Number(ci.bodyweight)) && ci.bodyweight !== null && ci.bodyweight !== '') {
+      const bwVal = Number(ci.bodyweight);
+      const bwUnit = ci.bodyweightUnit || settings.unit;
+      let deltaText = '';
+      if (prevBw && prevBw.unit === bwUnit) {
+        const diff = Math.round((bwVal - prevBw.weight) * 10) / 10;
+        const sign = diff > 0 ? '+' : '';
+        deltaText = isZh
+          ? `（對比上次 ${prevBw.date} 的 ${formatWeight(prevBw.weight)} ${bwUnit}：${sign}${diff} ${bwUnit}）`
+          : ` (vs ${formatWeight(prevBw.weight)} ${bwUnit} on ${prevBw.date}: ${sign}${diff} ${bwUnit})`;
+      }
+      lines.push(
+        isZh
+          ? `- 早晨空腹體重（未進食未喝水）：${formatWeight(bwVal)} ${bwUnit}${deltaText}`
+          : `- Morning Fasted Weight (before food/drink): ${formatWeight(bwVal)} ${bwUnit}${deltaText}`
+      );
+    }
+
+    if (ci.caffeine) {
+      lines.push(isZh ? `- 練前咖啡 / 提神：${ci.caffeine}` : `- Pre-Workout Caffeine: ${ci.caffeine}`);
+    }
+    if (ci.carbs) {
+      lines.push(isZh ? `- 練前碳水攝取：${ci.carbs}` : `- Pre-Workout Carbs: ${ci.carbs}`);
+    }
+    if (ci.sleep) {
+      lines.push(isZh ? `- 昨晚睡眠品質：${ci.sleep}` : `- Last Night's Sleep: ${ci.sleep}`);
+    }
+    if (ci.fatigue) {
+      lines.push(isZh ? `- 精力 / 疲勞狀態：${ci.fatigue}` : `- Energy / Fatigue: ${ci.fatigue}`);
+    }
+    if (ci.pump) {
+      lines.push(isZh ? `- 目標肌群感受度 / 充血：${ci.pump}` : `- Muscle Feel / Pump: ${ci.pump}`);
+    }
+    if (ci.effort) {
+      lines.push(isZh ? `- 整體訓練強度：${ci.effort}` : `- Overall Effort: ${ci.effort}`);
+    }
+    if (Array.isArray(ci.joints) && ci.joints.length > 0) {
+      lines.push(
+        isZh
+          ? `- 關節 / 身體不適：${ci.joints.join(', ')}`
+          : `- Joints / Discomfort: ${ci.joints.join(', ')}`
+      );
+    }
+    if (ci.note && ci.note.trim()) {
+      lines.push(isZh ? `- 補充筆記：${ci.note.trim()}` : `- Extra Note: ${ci.note.trim()}`);
+    }
+
+    lines.push('');
+    lines.push(isZh ? '【當日訓練明細】' : '[WORKOUT LOG]');
+
+    if (daySets.length === 0) {
+      lines.push(isZh ? '（當日未記錄任何訓練組數 / 休息日）' : '(No workout sets logged — rest day)');
+    } else {
+      // Group chronologically in the order performed
+      const exOrder = [];
+      const exMap = new Map();
+      for (const s of daySets) {
+        const key = s.workout.toLowerCase();
+        if (!exMap.has(key)) {
+          exMap.set(key, { name: s.workout, sets: [] });
+          exOrder.push(key);
+        }
+        exMap.get(key).sets.push(s);
+      }
+
+      const comparisons = [];
+      exOrder.forEach((key, idx) => {
+        const grp = exMap.get(key);
+        lines.push(`${idx + 1}. ${grp.name} (${grp.sets.length} sets)`);
+        grp.sets.forEach((s, sIdx) => {
+          const typeLabel = (SET_TYPE_META[s.setType] || SET_TYPE_META.normal).label;
+          const remarkPart = s.remark ? ` | Note: ${s.remark}` : '';
+          lines.push(
+            `   - Set ${sIdx + 1} [${typeLabel}]: ${formatWeight(s.weight)} ${s.unit || 'kg'} × ${s.reps} reps${remarkPart}`
+          );
+        });
+
+        // Build comparison vs last session
+        const prev = getPreviousSessionComparison(grp.name, dateKey);
+        if (prev) {
+          const todayTop = grp.sets.filter((s) => s.setType === 'top');
+          const todayBest = (todayTop.length > 0 ? todayTop : grp.sets).reduce((b, cur) =>
+            cur.weight > b.weight || (cur.weight === b.weight && cur.reps > b.reps) ? cur : b
+          );
+          const diffW = Math.round((todayBest.weight - prev.best.weight) * 100) / 100;
+          const diffR = todayBest.reps - prev.best.reps;
+          const deltaStr =
+            todayBest.unit === prev.best.unit
+              ? diffW !== 0
+                ? `${diffW > 0 ? '+' : ''}${formatWeight(diffW)} ${todayBest.unit}`
+                : diffR !== 0
+                  ? `${diffR > 0 ? '+' : ''}${diffR} reps`
+                  : 'Same weight & reps'
+              : '';
+          comparisons.push(
+            `- ${grp.name}: Today ${formatWeight(todayBest.weight)}${todayBest.unit || 'kg'} × ${todayBest.reps} vs Last (${prev.date}) ${formatWeight(prev.best.weight)}${prev.best.unit || 'kg'} × ${prev.best.reps}${deltaStr ? ` (${deltaStr})` : ''}`
+          );
+        }
+      });
+
+      if (comparisons.length > 0) {
+        lines.push('');
+        lines.push(isZh ? '【與上一次同動作最佳組對比】' : '[COMPARISON VS PREVIOUS SESSION]');
+        comparisons.forEach((c) => lines.push(c));
+      }
+    }
+
+    lines.push('');
+    if (isZh) {
+      lines.push(
+        `幫我看一下這次的進步與恢復狀況，以及下次練${dayName ? `「${dayName}」` : '這套課表'}的重量／次數建議。`
+      );
+    } else {
+      lines.push(
+        `Please review my progress & recovery today, and suggest weight/rep adjustments for my next ${dayName ? `"${dayName}" ` : ''}session.`
+      );
+    }
+
+    return lines.join('\n');
+  }
+
+  function buildWeeklyPrompt() {
+    const isZh = settings.promptLang === 'zh';
+    const todayKey = getTodayKey();
+    const dates = [];
+    for (let i = 6; i >= 0; i--) {
+      dates.push(shiftDateKey(todayKey, -i));
+    }
+    const startDate = dates[0];
+
+    const weekSets = sets.filter((s) => s.date >= startDate && s.date <= todayKey);
+    const activeDays = dates.filter((dk) => weekSets.some((s) => s.date === dk));
+
+    // Collect morning weights over the last 7 days
+    const bwEntries = dates
+      .map((dk) => {
+        const ci = checkins[dk];
+        if (!ci || ci.bodyweight === null || ci.bodyweight === '' || !Number.isFinite(Number(ci.bodyweight))) {
+          return null;
+        }
+        return { date: dk, weight: Number(ci.bodyweight), unit: ci.bodyweightUnit || settings.unit };
+      })
+      .filter(Boolean);
+
+    const lines = [];
+    if (isZh) {
+      lines.push('以下是我最近 7 天的訓練紀錄與體感，幫我做一下這週的分析：');
+      lines.push('');
+      lines.push('【本週總覽】');
+      lines.push(`- 區間：${startDate} ～ ${todayKey}`);
+      lines.push(`- 訓練目標：${settings.goal}`);
+      lines.push(`- 訓練天數：${activeDays.length} 天｜總組數：${weekSets.length} 組`);
+    } else {
+      lines.push('Below is my workout and check-in summary for the last 7 days, please help me review it:');
+      lines.push('');
+      lines.push('[7-DAY OVERVIEW]');
+      lines.push(`- Range: ${startDate} to ${todayKey}`);
+      lines.push(`- Training Goal: ${settings.goal}`);
+      lines.push(`- Training Days: ${activeDays.length} | Total Sets: ${weekSets.length}`);
+    }
+
+    if (bwEntries.length > 0) {
+      const unit = bwEntries[bwEntries.length - 1].unit;
+      const sameUnit = bwEntries.filter((e) => e.unit === unit);
+      const avg =
+        Math.round((sameUnit.reduce((sum, e) => sum + e.weight, 0) / sameUnit.length) * 10) / 10;
+      const first = sameUnit[0];
+      const last = sameUnit[sameUnit.length - 1];
+      const diff = Math.round((last.weight - first.weight) * 10) / 10;
+      const sign = diff > 0 ? '+' : '';
+      lines.push(
+        isZh
+          ? `- 空腹晨間體重趨勢：${formatWeight(first.weight)} → ${formatWeight(last.weight)} ${unit}（${sign}${diff} ${unit}，7 日平均 ${formatWeight(avg)} ${unit}，共量 ${sameUnit.length} 次）`
+          : `- Morning Fasted Weight Trend: ${formatWeight(first.weight)} -> ${formatWeight(last.weight)} ${unit} (${sign}${diff} ${unit}, avg ${formatWeight(avg)} ${unit} over ${sameUnit.length} weigh-ins)`
+      );
+    }
+
+    lines.push('');
+    lines.push(isZh ? '【逐日紀錄】' : '[DAY-BY-DAY LOG]');
+
+    let anyDayContent = false;
+    for (const dk of dates) {
+      const dSets = weekSets
+        .filter((s) => s.date === dk)
+        .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt));
+      const ci = checkins[dk];
+      const dName = dayNames[dk] || '';
+
+      if (dSets.length === 0 && !ci) continue;
+      anyDayContent = true;
+
+      const headerLabel = `${dk}${dName ? ` [${dName}]` : dSets.length === 0 ? ' [Rest]' : ''}`;
+      lines.push(`• ${headerLabel}`);
+
+      if (ci) {
+        const metaParts = [];
+        if (ci.bodyweight !== null && ci.bodyweight !== '' && Number.isFinite(Number(ci.bodyweight))) {
+          metaParts.push(`BW ${formatWeight(ci.bodyweight)}${ci.bodyweightUnit || settings.unit}`);
+        }
+        if (ci.caffeine) metaParts.push(`Caffeine: ${ci.caffeine}`);
+        if (ci.carbs) metaParts.push(`Carbs: ${ci.carbs}`);
+        if (ci.sleep) metaParts.push(`Sleep: ${ci.sleep}`);
+        if (ci.fatigue) metaParts.push(`Energy: ${ci.fatigue}`);
+        if (ci.pump) metaParts.push(`Pump: ${ci.pump}`);
+        if (ci.effort) metaParts.push(`Effort: ${ci.effort}`);
+        if (Array.isArray(ci.joints) && ci.joints.length > 0 && !(ci.joints.length === 1 && ci.joints[0] === 'None')) {
+          metaParts.push(`Joints: ${ci.joints.join('/')}`);
+        }
+        if (ci.note && ci.note.trim()) metaParts.push(`Note: ${ci.note.trim()}`);
+        if (metaParts.length > 0) {
+          lines.push(`  Check-in: ${metaParts.join(' | ')}`);
+        }
+      }
+
+      if (dSets.length > 0) {
+        const exOrder = [];
+        const exMap = new Map();
+        for (const s of dSets) {
+          const k = s.workout.toLowerCase();
+          if (!exMap.has(k)) {
+            exMap.set(k, { name: s.workout, sets: [] });
+            exOrder.push(k);
+          }
+          exMap.get(k).sets.push(s);
+        }
+        for (const k of exOrder) {
+          const grp = exMap.get(k);
+          const setSummary = grp.sets
+            .map((s) => {
+              const tag = s.setType === 'top' ? 'T' : s.setType === 'backoff' ? 'B' : '';
+              return `${formatWeight(s.weight)}${s.unit || 'kg'}×${s.reps}${tag ? `(${tag})` : ''}`;
+            })
+            .join(', ');
+          lines.push(`  - ${grp.name}: ${setSummary}`);
+        }
+      }
+    }
+
+    if (!anyDayContent) {
+      lines.push(isZh ? '（最近 7 天尚無訓練或回饋紀錄）' : '(No logs or check-ins in the last 7 days)');
+    }
+
+    lines.push('');
+    if (isZh) {
+      lines.push('幫我看一下這週的訓練量、體重與疲勞恢復狀況，以及下週該怎麼調整。');
+    } else {
+      lines.push('Please review my weekly volume, weight trend, and recovery, and let me know what to adjust next week.');
+    }
+
+    return lines.join('\n');
+  }
+
+  function renderReviewView() {
+    // Scope toggle UI
+    reviewScopeControl.querySelectorAll('.seg-btn').forEach((btn) => {
+      const isAct = btn.dataset.scope === reviewScope;
+      btn.classList.toggle('active', isAct);
+      btn.setAttribute('aria-checked', String(isAct));
+    });
+
+    // Goal pills UI
+    reviewGoalPills.querySelectorAll('.opt-pill').forEach((btn) => {
+      btn.classList.toggle('selected', btn.dataset.goal === settings.goal);
+    });
+
+    // Prompt language button
+    promptLangBtn.textContent = settings.promptLang === 'zh' ? '繁中' : 'EN';
+
+    const isWeek = reviewScope === 'week';
+    reviewDateNav.classList.toggle('hidden', isWeek);
+    reviewCheckinCard.classList.toggle('hidden', isWeek);
+
+    if (!isWeek) {
+      const todayKey = getTodayKey();
+      reviewDateLabel.textContent = formatDisplayDate(reviewDateKey);
+      const daySets = sets.filter((s) => s.date === reviewDateKey);
+      const dName = dayNames[reviewDateKey];
+      const subParts = [];
+      if (dName) subParts.push(dName);
+      subParts.push(
+        daySets.length > 0
+          ? `${daySets.length} ${daySets.length === 1 ? 'set' : 'sets'}`
+          : 'No sets logged'
+      );
+      reviewDateSub.textContent = subParts.join(' · ');
+      reviewNextDayBtn.disabled = reviewDateKey >= todayKey;
+
+      // Populate check-in card for reviewDateKey
+      const ci = checkins[reviewDateKey] || {};
+      checkinBodyweightInput.value =
+        ci.bodyweight !== null && ci.bodyweight !== undefined && ci.bodyweight !== ''
+          ? String(ci.bodyweight)
+          : '';
+
+      const prevBw = getPreviousBodyweightEntry(reviewDateKey);
+      if (prevBw) {
+        checkinBwRef.textContent = `Last: ${formatWeight(prevBw.weight)} ${prevBw.unit}`;
+      } else {
+        checkinBwRef.textContent = '';
+      }
+
+      reviewCheckinCard.querySelectorAll('[data-checkin-field]').forEach((group) => {
+        const field = group.dataset.checkinField;
+        const val = ci[field] || '';
+        group.querySelectorAll('.opt-pill').forEach((btn) => {
+          btn.classList.toggle('selected', btn.dataset.val === val);
+        });
+      });
+
+      const selectedJoints = Array.isArray(ci.joints) ? ci.joints : [];
+      checkinJointsPills.querySelectorAll('.opt-pill').forEach((btn) => {
+        const j = btn.dataset.joint;
+        const isSel = selectedJoints.includes(j);
+        btn.classList.toggle('selected', isSel && j === 'None');
+        btn.classList.toggle('selected-warn', isSel && j !== 'None');
+      });
+
+      checkinNoteInput.value = ci.note || '';
+      geminiSummaryMeta.textContent = 'Includes today’s sets, comparison vs last session & check-in';
+    } else {
+      geminiSummaryMeta.textContent = 'Includes last 7 days of workouts, fasted weights & check-ins';
+    }
+
+    geminiPromptPreview.textContent = isWeek
+      ? buildWeeklyPrompt()
+      : buildSingleDayPrompt(reviewDateKey);
+  }
+
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        // Fallback below
+      }
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  function parseWeightText(rawText) {
+    if (!rawText) return null;
+    const text = String(rawText).trim();
+    const numMatch = text.match(/(\d+(?:[.,]\d+)?)/);
+    if (!numMatch) return null;
+    const value = parseFloat(numMatch[1].replace(',', '.'));
+    if (!Number.isFinite(value) || value <= 0 || value > 500) return null;
+    const lower = text.toLowerCase();
+    let detectedUnit = null;
+    if (/\blb\b|\blbs\b|磅/.test(lower)) detectedUnit = 'lb';
+    else if (/\bkg\b|公斤/.test(lower)) detectedUnit = 'kg';
+    return {
+      value: Math.round(value * 10) / 10,
+      unit: detectedUnit
+    };
+  }
+
+  async function handlePasteBodyweight() {
+    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
+      checkinBodyweightInput.focus();
+      showToast('Tap input and paste manually');
+      return;
+    }
+    try {
+      const text = await navigator.clipboard.readText();
+      const parsed = parseWeightText(text);
+      if (!parsed) {
+        showToast('No weight number found in clipboard');
+        return;
+      }
+      const ci = getOrCreateCheckin(reviewDateKey);
+      ci.bodyweight = parsed.value;
+      ci.bodyweightUnit = parsed.unit || settings.unit;
+      saveCheckins();
+      renderReviewView();
+      showToast(`Morning weight: ${formatWeight(parsed.value)} ${ci.bodyweightUnit}`);
+    } catch {
+      checkinBodyweightInput.focus();
+      showToast('Clipboard blocked — paste into box');
+    }
+  }
+
+  function applyUrlSyncParams() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const rawBw = params.get('bw');
+      const targetTab = params.get('tab');
+      let syncedMessage = '';
+
+      if (rawBw !== null) {
+        const parsed = parseWeightText(rawBw);
+        if (parsed) {
+          const todayKey = getTodayKey();
+          const unitParam = (params.get('unit') || '').toLowerCase();
+          const finalUnit =
+            unitParam === 'lb' || unitParam === 'kg'
+              ? unitParam
+              : parsed.unit || settings.unit;
+          const ci = getOrCreateCheckin(todayKey);
+          ci.bodyweight = parsed.value;
+          ci.bodyweightUnit = finalUnit;
+          saveCheckins();
+          reviewDateKey = todayKey;
+          syncedMessage = `Synced weight: ${formatWeight(parsed.value)} ${finalUnit}`;
+        }
+        // Clean URL query params so reload won't re-apply stale values
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+
+      if (targetTab && ['log', 'templates', 'review', 'history', 'progress'].includes(targetTab)) {
+        switchTab(targetTab);
+      }
+      if (syncedMessage) {
+        showToast(syncedMessage);
+      }
+    } catch {
+      // Ignore malformed URL params
+    }
+  }
+
+  async function handleCopyForGemini(openAfter = false) {
+    const promptText =
+      reviewScope === 'week' ? buildWeeklyPrompt() : buildSingleDayPrompt(reviewDateKey);
+    const copied = await copyTextToClipboard(promptText);
+    if (copied) {
+      showToast(openAfter ? 'Copied! Opening Gemini...' : 'Copied! Paste into Gemini');
+    } else {
+      showToast('Copy failed — select text above');
+    }
+    if (openAfter) {
+      window.open('https://gemini.google.com/app', '_blank', 'noopener');
+    }
+  }
+  // --- TAB 4: HISTORY VIEW ---
+  function renderHistoryView() {
+    const q = historySearchQuery.trim().toLowerCase();
+    const filtered = sets.filter((s) => {
+      if (historyFilterType !== 'all' && s.setType !== historyFilterType) {
+        return false;
+      }
+      if (q) {
+        const matchWorkout = s.workout.toLowerCase().includes(q);
+        const matchRemark = (s.remark || '').toLowerCase().includes(q);
+        if (!matchWorkout && !matchRemark) return false;
+      }
+      return true;
+    });
+
+    if (filtered.length === 0) {
+      historyList.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-title">No matching sets</div>
+          <div class="empty-desc">${sets.length === 0 ? 'Your logged workouts will appear here.' : 'Try clearing your search or changing the set type filter.'}</div>
+        </div>
+      `;
+      return;
+    }
+
+    // Group by date descending
+    const dayMap = new Map();
+    for (const s of filtered) {
+      if (!dayMap.has(s.date)) dayMap.set(s.date, []);
+      dayMap.get(s.date).push(s);
+    }
+
+    const sortedDays = Array.from(dayMap.keys()).sort((a, b) => b.localeCompare(a));
+
+    historyList.innerHTML = sortedDays
+      .map((dateKey) => {
+        const daySets = dayMap.get(dateKey);
+        const groups = groupSetsByWorkout(daySets);
+        const cardsHtml = groups
+          .map((g) => {
+            const rows = g.sets.map((s, idx) => renderSetRowHtml(s, idx + 1)).join('');
+            return `
+              <article class="workout-card">
+                <div class="workout-card-header">
+                  <h3 class="workout-name-title">${escapeHtml(g.name)}</h3>
+                  <span class="section-meta">${g.sets.length} ${g.sets.length === 1 ? 'set' : 'sets'}</span>
+                </div>
+                <div class="set-list">${rows}</div>
+              </article>
+            `;
+          })
+          .join('');
+
+        const dayName = dayNames[dateKey];
+        const dayColorStyle = dayName ? getColorStyleVars(getColorForWorkoutDayName(dayName).id) : '';
+        const dayNameBadge = dayName
+          ? `<span class="day-name-pill" style="${dayColorStyle}">${escapeHtml(dayName)}</span>`
+          : '';
+        return `
+          <div class="day-group">
+            <div class="day-section-header">
+              <div class="day-header-left">
+                <span class="day-label">${escapeHtml(formatDisplayDate(dateKey))}</span>
+                ${dayNameBadge}
+                <span class="section-meta">${daySets.length} ${daySets.length === 1 ? 'set' : 'sets'}</span>
+              </div>
+              <div class="day-header-actions">
+                <button type="button" class="mini-action-btn" data-save-date="${escapeHtml(dateKey)}">${dayName ? 'Rename' : 'Name'}</button>
+                <button type="button" class="mini-action-btn primary" data-follow-date="${escapeHtml(dateKey)}">Follow</button>
+              </div>
+            </div>
+            <div class="workout-groups">${cardsHtml}</div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  // --- TAB 3: PROGRESS VIEW ---
+  function renderProgressView() {
+    const workouts = getUniqueWorkouts();
+    if (workouts.length === 0) {
+      progressWorkoutSelect.innerHTML = '<option value="">No workouts yet</option>';
+      progressWorkoutSelect.disabled = true;
+      progressContent.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-title">No progress data yet</div>
+          <div class="empty-desc">Log sets to see your weight progression, best lifts, and estimated 1RM.</div>
+        </div>
+      `;
+      return;
+    }
+
+    // Rebuild static progress containers if replaced by empty state earlier
+    if (!document.getElementById('progress-stats')) {
+      progressContent.innerHTML = `
+        <div class="stats-grid" id="progress-stats"></div>
+        <div class="card chart-card">
+          <div class="chart-header">
+            <h3 class="chart-title">Weight Progression</h3>
+            <span class="chart-legend">
+              <span class="legend-item"><i class="seg-dot dot-top"></i>Top</span>
+              <span class="legend-item"><i class="seg-dot dot-normal"></i>Best</span>
+            </span>
+          </div>
+          <div id="progress-chart" class="chart-container"></div>
+        </div>
+        <div class="section-header">
+          <h2 class="section-title">All Logged Sets</h2>
+          <span class="section-meta" id="progress-count-meta"></span>
+        </div>
+        <div id="progress-entries" class="workout-groups"></div>
+      `;
+    }
+
+    const statsEl = document.getElementById('progress-stats');
+    const chartEl = document.getElementById('progress-chart');
+    const entriesEl = document.getElementById('progress-entries');
+    const countMetaEl = document.getElementById('progress-count-meta');
+
+    progressWorkoutSelect.disabled = false;
+    const prevValue = progressWorkoutSelect.value;
+    progressWorkoutSelect.innerHTML = workouts
+      .map((w) => `<option value="${escapeHtml(w)}">${escapeHtml(w)}</option>`)
+      .join('');
+
+    const selected = workouts.includes(prevValue) ? prevValue : workouts[0];
+    progressWorkoutSelect.value = selected;
+
+    const matching = sets
+      .filter((s) => s.workout.toLowerCase() === selected.toLowerCase())
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+
+    const primaryUnit = matching[0]?.unit || settings.unit;
+    const maxWeightSet = matching.reduce((best, cur) =>
+      cur.weight > best.weight ? cur : best
+    );
+    const topSets = matching.filter((s) => s.setType === 'top');
+    const bestTopWeight = topSets.length
+      ? Math.max(...topSets.map((s) => s.weight))
+      : null;
+
+    // Epley estimated 1RM
+    const bestE1RM = matching.reduce((best, s) => {
+      const e1rm = s.reps === 1 ? s.weight : s.weight * (1 + s.reps / 30);
+      return Math.max(best, e1rm);
+    }, 0);
+
+    statsEl.innerHTML = `
+      <div class="stat-card">
+        <div class="stat-value">${formatWeight(maxWeightSet.weight)}<small> ${escapeHtml(primaryUnit)}</small></div>
+        <div class="stat-label">Best Weight</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">${bestTopWeight !== null ? `${formatWeight(bestTopWeight)}<small> ${escapeHtml(primaryUnit)}</small>` : '—'}</div>
+        <div class="stat-label">Top Set PR</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-value">${formatWeight(Math.round(bestE1RM * 10) / 10)}<small> ${escapeHtml(primaryUnit)}</small></div>
+        <div class="stat-label">Est. 1RM</div>
+      </div>
+    `;
+
+    renderProgressChart(chartEl, matching, primaryUnit);
+
+    countMetaEl.textContent = `${matching.length} ${matching.length === 1 ? 'set' : 'sets'}`;
+
+    // Group matching sets by date
+    const byDay = new Map();
+    for (const s of matching) {
+      if (!byDay.has(s.date)) byDay.set(s.date, []);
+      byDay.get(s.date).push(s);
+    }
+    const dayKeys = Array.from(byDay.keys()).sort((a, b) => b.localeCompare(a));
+
+    entriesEl.innerHTML = dayKeys
+      .map((dk) => {
+        const daySets = byDay.get(dk).sort(
+          (a, b) => new Date(a.createdAt) - new Date(b.createdAt)
+        );
+        return `
+          <article class="workout-card">
+            <div class="workout-card-header">
+              <h3 class="workout-name-title">${escapeHtml(formatDisplayDate(dk))}</h3>
+              <span class="section-meta">${daySets.length} ${daySets.length === 1 ? 'set' : 'sets'}</span>
+            </div>
+            <div class="set-list">
+              ${daySets.map((s, idx) => renderSetRowHtml(s, idx + 1)).join('')}
+            </div>
+          </article>
+        `;
+      })
+      .join('');
+  }
+
+  function renderProgressChart(container, matchingSets, unit) {
+    // Aggregate daily peak weight (preferring top set if logged that day)
+    const dayMap = new Map();
+    for (const s of matchingSets) {
+      const existing = dayMap.get(s.date);
+      if (!existing) {
+        dayMap.set(s.date, { date: s.date, weight: s.weight, isTop: s.setType === 'top' });
+      } else {
+        if (s.weight > existing.weight || (s.weight === existing.weight && s.setType === 'top')) {
+          dayMap.set(s.date, {
+            date: s.date,
+            weight: s.weight,
+            isTop: existing.isTop || s.setType === 'top'
+          });
+        } else if (s.setType === 'top') {
+          existing.isTop = true;
+        }
+      }
+    }
+
+    const points = Array.from(dayMap.values())
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .slice(-14);
+
+    if (points.length === 0) {
+      container.innerHTML = '<span class="empty-desc">No chart data</span>';
+      return;
+    }
+
+    const width = 340;
+    const height = 165;
+    const padL = 42;
+    const padR = 16;
+    const padT = 18;
+    const padB = 28;
+    const plotW = width - padL - padR;
+    const plotH = height - padT - padB;
+
+    const weights = points.map((p) => p.weight);
+    let minW = Math.min(...weights);
+    let maxW = Math.max(...weights);
+    if (minW === maxW) {
+      minW = Math.max(0, minW - 5);
+      maxW = maxW + 5;
+    } else {
+      const span = maxW - minW;
+      minW = Math.max(0, minW - span * 0.15);
+      maxW = maxW + span * 0.15;
+    }
+
+    const getX = (i) =>
+      points.length === 1 ? padL + plotW / 2 : padL + (i / (points.length - 1)) * plotW;
+    const getY = (w) => padT + plotH - ((w - minW) / (maxW - minW)) * plotH;
+
+    const coords = points.map((p, i) => ({
+      ...p,
+      x: getX(i),
+      y: getY(p.weight)
+    }));
+
+    const linePath = coords
+      .map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
+      .join(' ');
+
+    const areaPath =
+      coords.length > 1
+        ? `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} ${(padT + plotH).toFixed(1)} L ${coords[0].x.toFixed(1)} ${(padT + plotH).toFixed(1)} Z`
+        : '';
+
+    const yTicks = [minW, (minW + maxW) / 2, maxW];
+    const gridLines = yTicks
+      .map((val) => {
+        const y = getY(val).toFixed(1);
+        return `
+          <line x1="${padL}" y1="${y}" x2="${width - padR}" y2="${y}" stroke="#242429" stroke-dasharray="3 3" />
+          <text x="${padL - 8}" y="${Number(y) + 4}" text-anchor="end" fill="#71717a" font-size="10">${formatWeight(Math.round(val * 10) / 10)}</text>
+        `;
+      })
+      .join('');
+
+    const labelStep = Math.max(1, Math.ceil(coords.length / 5));
+    const xLabels = coords
+      .filter((_, i) => i % labelStep === 0 || i === coords.length - 1)
+      .map(
+        (c) =>
+          `<text x="${c.x.toFixed(1)}" y="${height - 8}" text-anchor="middle" fill="#71717a" font-size="10">${formatShortDate(c.date)}</text>`
+      )
+      .join('');
+
+    const dots = coords
+      .map((c) => {
+        const fill = c.isTop ? '#f59e0b' : '#ffffff';
+        return `
+          <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4.5" fill="${fill}" stroke="#000000" stroke-width="2">
+            <title>${c.date}: ${formatWeight(c.weight)} ${escapeHtml(unit)}</title>
+          </circle>
+        `;
+      })
+      .join('');
+
+    container.innerHTML = `
+      <svg viewBox="0 0 ${width} ${height}" width="100%" height="${height}" role="img" aria-label="Weight progression chart">
+        <defs>
+          <linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#ffffff" stop-opacity="0.18" />
+            <stop offset="100%" stop-color="#ffffff" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+        ${gridLines}
+        ${areaPath ? `<path d="${areaPath}" fill="url(#areaGrad)" />` : ''}
+        ${coords.length > 1 ? `<path d="${linePath}" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+        ${dots}
+        ${xLabels}
+      </svg>
+    `;
+  }
+
+  // --- CRUD Actions ---
+  function handleLogSubmit(e) {
+    e.preventDefault();
+    const workout = normalizeWorkoutName(workoutInput.value);
+    const weight = parseFloat(weightInput.value);
+    const reps = parseInt(repsInput.value, 10);
+    const remark = remarkInput.value.trim();
+
+    if (!workout) {
+      workoutInput.focus();
+      showToast('Enter a workout name');
+      return;
+    }
+    if (!Number.isFinite(weight) || weight < 0) {
+      weightInput.focus();
+      showToast('Enter a valid weight');
+      return;
+    }
+    if (!Number.isFinite(reps) || reps < 1) {
+      repsInput.focus();
+      showToast('Enter valid reps');
+      return;
+    }
+
+    const newSet = {
+      id: generateId(),
+      date: getTodayKey(),
+      createdAt: new Date().toISOString(),
+      workout,
+      weight,
+      unit: settings.unit,
+      setType: selectedSetType,
+      reps,
+      remark
+    };
+
+    sets.push(newSet);
+    saveSets();
+
+    // Sync active exercise highlight if following a workout routine
+    if (activePlan) {
+      const matchIdx = activePlan.exercises.findIndex(
+        (ex) => ex.toLowerCase() === workout.toLowerCase()
+      );
+      if (matchIdx !== -1) {
+        activePlan.activeIndex = matchIdx;
+        saveActivePlan();
+      }
+    }
+
+    // Keep workout, weight, and reps populated for fast consecutive set logging; clear remark
+    remarkInput.value = '';
+    updateHeader();
+    renderLogView();
+
+    const typeLabel = SET_TYPE_META[selectedSetType].label;
+    showToast(`${typeLabel} logged · ${formatWeight(weight)}${settings.unit} × ${reps}`);
+  }
+
+  function openEditModal(setId) {
+    const item = sets.find((s) => s.id === setId);
+    if (!item) return;
+
+    editIdInput.value = item.id;
+    editWorkoutInput.value = item.workout;
+    editWeightInput.value = formatWeight(item.weight);
+    editRepsInput.value = String(item.reps);
+    editRemarkInput.value = item.remark || '';
+    editUnitLabel.textContent = item.unit || settings.unit;
+    setEditFormType(item.setType || 'normal');
+
+    editModal.classList.remove('hidden');
+  }
+
+  function closeEditModal() {
+    editModal.classList.add('hidden');
+  }
+
+  function handleEditSubmit(e) {
+    e.preventDefault();
+    const id = editIdInput.value;
+    const item = sets.find((s) => s.id === id);
+    if (!item) return;
+
+    const workout = normalizeWorkoutName(editWorkoutInput.value);
+    const weight = parseFloat(editWeightInput.value);
+    const reps = parseInt(editRepsInput.value, 10);
+    const remark = editRemarkInput.value.trim();
+
+    if (!workout || !Number.isFinite(weight) || weight < 0 || !Number.isFinite(reps) || reps < 1) {
+      showToast('Please check your inputs');
+      return;
+    }
+
+    item.workout = workout;
+    item.weight = weight;
+    item.reps = reps;
+    item.setType = editSetType;
+    item.remark = remark;
+
+    saveSets();
+    closeEditModal();
+    refreshActiveView();
+    showToast('Set updated');
+  }
+
+  function handleDeleteSet() {
+    const id = editIdInput.value;
+    sets = sets.filter((s) => s.id !== id);
+    saveSets();
+    closeEditModal();
+    refreshActiveView();
+    showToast('Set deleted');
+  }
+
+  function refreshActiveView() {
+    updateHeader();
+    if (activeTab === 'log') renderLogView();
+    if (activeTab === 'templates') renderTemplatesView();
+    if (activeTab === 'review') renderReviewView();
+    if (activeTab === 'history') renderHistoryView();
+    if (activeTab === 'progress') renderProgressView();
+  }
+
+  // --- Backup / Restore ---
+  function handleExport() {
+    const payload = {
+      app: 'IronLog',
+      version: APP_VERSION,
+      exportedAt: new Date().toISOString(),
+      settings,
+      sets,
+      templates,
+      dayNames,
+      checkins
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ironlog-backup-${getTodayKey()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('Backup exported');
+  }
+
+  function handleImport(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result));
+        const incoming = Array.isArray(parsed) ? parsed : parsed.sets;
+        if (!Array.isArray(incoming)) throw new Error('Invalid format');
+
+        const valid = incoming.filter(
+          (s) => s && typeof s.workout === 'string' && Number.isFinite(Number(s.weight)) && Number.isFinite(Number(s.reps))
+        );
+
+        const existingIds = new Set(sets.map((s) => s.id));
+        let added = 0;
+        for (const item of valid) {
+          const id = item.id || generateId();
+          if (!existingIds.has(id)) {
+            sets.push({
+              id,
+              date: item.date || getTodayKey(new Date(item.createdAt || Date.now())),
+              createdAt: item.createdAt || new Date().toISOString(),
+              workout: normalizeWorkoutName(item.workout),
+              weight: Number(item.weight),
+              unit: item.unit === 'lb' ? 'lb' : 'kg',
+              setType: ['top', 'backoff', 'normal'].includes(item.setType) ? item.setType : 'normal',
+              reps: Math.max(1, parseInt(item.reps, 10)),
+              remark: typeof item.remark === 'string' ? item.remark : ''
+            });
+            existingIds.add(id);
+            added++;
+          }
+        }
+
+        saveSets();
+
+        // Also import templates if present
+        if (Array.isArray(parsed.templates)) {
+          const existingTplIds = new Set(templates.map((t) => t.id));
+          for (const t of parsed.templates) {
+            if (!t || typeof t.name !== 'string') continue;
+            const exercises = Array.isArray(t.exercises)
+              ? extractOrderedExercises(t.exercises)
+              : Array.isArray(t.items)
+                ? extractOrderedExercises(t.items)
+                : [];
+            if (exercises.length > 0) {
+              const id = t.id || generateId();
+              if (!existingTplIds.has(id)) {
+                templates.push({
+                  id,
+                  name: normalizeWorkoutName(t.name),
+                  color: TEMPLATE_COLORS.some((c) => c.id === t.color)
+                    ? t.color
+                    : getNextAutoColorId(),
+                  createdAt: t.createdAt || new Date().toISOString(),
+                  exercises
+                });
+                existingTplIds.add(id);
+              }
+            }
+          }
+          saveTemplates();
+        }
+
+        // Also import day names if present
+        if (parsed.dayNames && typeof parsed.dayNames === 'object' && !Array.isArray(parsed.dayNames)) {
+          for (const [dk, name] of Object.entries(parsed.dayNames)) {
+            if (typeof name === 'string' && name.trim() && !dayNames[dk]) {
+              dayNames[dk] = normalizeWorkoutName(name);
+            }
+          }
+          saveDayNames();
+        }
+
+        // Also import daily check-ins if present
+        if (parsed.checkins && typeof parsed.checkins === 'object' && !Array.isArray(parsed.checkins)) {
+          for (const [dk, ci] of Object.entries(parsed.checkins)) {
+            if (ci && typeof ci === 'object' && !checkins[dk]) {
+              checkins[dk] = ci;
+            }
+          }
+          saveCheckins();
+        }
+
+        backupModal.classList.add('hidden');
+        refreshActiveView();
+        showToast(`Imported ${added} ${added === 1 ? 'set' : 'sets'}`);
+      } catch {
+        showToast('Invalid backup file');
+      } finally {
+        importInput.value = '';
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  function handleClearAll() {
+    if (!window.confirm('Delete ALL logged gym sets, templates, and check-ins on this device? This cannot be undone.')) {
+      return;
+    }
+    sets = [];
+    templates = [];
+    dayNames = {};
+    checkins = {};
+    activePlan = null;
+    saveSets();
+    saveTemplates();
+    saveDayNames();
+    saveCheckins();
+    saveActivePlan();
+    backupModal.classList.add('hidden');
+    refreshActiveView();
+    showToast('All data cleared');
+  }
+
+  // --- Event Listeners ---
+  function bindEvents() {
+    // Tabs
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    // Unit toggles
+    unitToggleBtn.addEventListener('click', toggleUnit);
+    modalUnitBtn.addEventListener('click', toggleUnit);
+
+    // Set type segmented control (Log form)
+    document.querySelectorAll('#set-form .seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setFormType(btn.dataset.type));
+    });
+
+    // Set type segmented control (Edit modal)
+    editTypeControl.querySelectorAll('.seg-btn').forEach((btn) => {
+      btn.addEventListener('click', () => setEditFormType(btn.dataset.type));
+    });
+
+    // Stepper buttons
+    document.querySelectorAll('.step-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const target = btn.dataset.step === 'weight' ? weightInput : repsInput;
+        const delta = parseFloat(btn.dataset.delta);
+        const current = parseFloat(target.value) || 0;
+        const min = btn.dataset.step === 'weight' ? 0 : 1;
+        const next = Math.max(min, Math.round((current + delta) * 100) / 100);
+        target.value = btn.dataset.step === 'weight' ? formatWeight(next) : String(Math.round(next));
+      });
+    });
+
+    // Workout input & suggestions
+    workoutInput.addEventListener('input', () => {
+      updateClearWorkoutBtn();
+      renderWorkoutSuggestions();
+      renderActivePlan();
+    });
+
+    clearWorkoutBtn.addEventListener('click', () => {
+      workoutInput.value = '';
+      weightInput.value = '';
+      repsInput.value = '';
+      remarkInput.value = '';
+      updateClearWorkoutBtn();
+      renderWorkoutSuggestions();
+      renderActivePlan();
+      workoutInput.focus();
+    });
+
+    workoutSuggestions.addEventListener('click', (e) => {
+      const chip = e.target.closest('.chip');
+      if (!chip) return;
+      prefillFromWorkout(chip.dataset.workout);
+    });
+
+    // Log form submit
+    setForm.addEventListener('submit', handleLogSubmit);
+
+    // Save Today as Template button
+    saveTodayTemplateBtn.addEventListener('click', () => {
+      const todayKey = getTodayKey();
+      const todaySets = sets.filter((s) => s.date === todayKey);
+      openSaveTemplateModal(todayKey, todaySets);
+    });
+
+    // New Template button on Templates tab
+    newTemplateBtn.addEventListener('click', openCreateTemplateModal);
+
+    // Save / Edit Template Modal
+    saveTemplateForm.addEventListener('submit', handleSaveTemplateSubmit);
+    saveTemplateCloseBtn.addEventListener('click', closeSaveTemplateModal);
+    saveTemplateModal.addEventListener('click', (e) => {
+      if (e.target === saveTemplateModal) closeSaveTemplateModal();
+    });
+    templateColorPicker.addEventListener('click', (e) => {
+      const swatch = e.target.closest('.color-swatch');
+      if (!swatch) return;
+      selectedTemplateColor = swatch.dataset.colorId;
+      renderTemplateColorPicker();
+    });
+    templateAddExerciseBtn.addEventListener('click', () => {
+      addExerciseToPendingTemplate(templateAddExerciseInput.value);
+      templateAddExerciseInput.focus();
+    });
+    templateAddExerciseInput.addEventListener('input', renderTemplateEditorExercises);
+    templateAddExerciseInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        addExerciseToPendingTemplate(templateAddExerciseInput.value);
+      }
+    });
+    templateExSuggestions.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-tpl-suggest]');
+      if (!chip) return;
+      addExerciseToPendingTemplate(chip.dataset.tplSuggest);
+    });
+    templateEditorList.addEventListener('click', (e) => {
+      const upBtn = e.target.closest('[data-tpl-move-up]');
+      if (upBtn) {
+        const idx = parseInt(upBtn.dataset.tplMoveUp, 10);
+        if (idx > 0) {
+          const tmp = pendingTemplateExercises[idx - 1];
+          pendingTemplateExercises[idx - 1] = pendingTemplateExercises[idx];
+          pendingTemplateExercises[idx] = tmp;
+          renderTemplateEditorExercises();
+        }
+        return;
+      }
+      const downBtn = e.target.closest('[data-tpl-move-down]');
+      if (downBtn) {
+        const idx = parseInt(downBtn.dataset.tplMoveDown, 10);
+        if (idx < pendingTemplateExercises.length - 1) {
+          const tmp = pendingTemplateExercises[idx + 1];
+          pendingTemplateExercises[idx + 1] = pendingTemplateExercises[idx];
+          pendingTemplateExercises[idx] = tmp;
+          renderTemplateEditorExercises();
+        }
+        return;
+      }
+      const removeBtn = e.target.closest('[data-tpl-remove]');
+      if (removeBtn) {
+        const idx = parseInt(removeBtn.dataset.tplRemove, 10);
+        pendingTemplateExercises.splice(idx, 1);
+        renderTemplateEditorExercises();
+      }
+    });
+
+    // Active Plan controls
+    exitPlanBtn.addEventListener('click', exitActivePlan);
+    planNextBtn.addEventListener('click', () => {
+      const nextIdx = parseInt(planNextBtn.dataset.nextIndex, 10);
+      if (Number.isInteger(nextIdx)) {
+        selectPlanExercise(nextIdx, true);
+      }
+    });
+
+    activePlanList.addEventListener('click', (e) => {
+      const checkBtn = e.target.closest('[data-plan-check]');
+      if (checkBtn) {
+        e.stopPropagation();
+        toggleManualExerciseDone(checkBtn.dataset.planCheck);
+        return;
+      }
+      const row = e.target.closest('[data-plan-index]');
+      if (row) {
+        const idx = parseInt(row.dataset.planIndex, 10);
+        selectPlanExercise(idx, true);
+      }
+    });
+
+    // Click delegation for Set rows, Quick "+ Set", Templates & History Follow/Save
+    document.querySelector('.main-content').addEventListener('click', (e) => {
+      const followDateBtn = e.target.closest('[data-follow-date]');
+      if (followDateBtn) {
+        e.stopPropagation();
+        startFollowingDate(followDateBtn.dataset.followDate);
+        return;
+      }
+
+      const saveDateBtn = e.target.closest('[data-save-date]');
+      if (saveDateBtn) {
+        e.stopPropagation();
+        const dk = saveDateBtn.dataset.saveDate;
+        const daySets = sets.filter((s) => s.date === dk);
+        openSaveTemplateModal(dk, daySets);
+        return;
+      }
+
+      const followTplBtn = e.target.closest('[data-follow-template]');
+      if (followTplBtn) {
+        const tpl = templates.find((t) => t.id === followTplBtn.dataset.followTemplate);
+        if (tpl) startFollowingWorkout(tpl.name, tpl.exercises, tpl.color);
+        return;
+      }
+
+      const cycleColorBtn = e.target.closest('[data-cycle-color]');
+      if (cycleColorBtn) {
+        const tpl = templates.find((t) => t.id === cycleColorBtn.dataset.cycleColor);
+        if (!tpl) return;
+        const curIdx = TEMPLATE_COLORS.findIndex((c) => c.id === tpl.color);
+        const nextColor = TEMPLATE_COLORS[(curIdx + 1) % TEMPLATE_COLORS.length];
+        tpl.color = nextColor.id;
+        saveTemplates();
+        if (activePlan && activePlan.name.toLowerCase() === tpl.name.toLowerCase()) {
+          activePlan.color = nextColor.id;
+          saveActivePlan();
+        }
+        renderTemplatesView();
+        showToast(`${tpl.name} → ${nextColor.label}`);
+        return;
+      }
+
+      const editTplBtn = e.target.closest('[data-edit-template]');
+      if (editTplBtn) {
+        openEditTemplateModal(editTplBtn.dataset.editTemplate);
+        return;
+      }
+
+      const deleteTplBtn = e.target.closest('[data-delete-template]');
+      if (deleteTplBtn) {
+        const id = deleteTplBtn.dataset.deleteTemplate;
+        if (!window.confirm('Delete this template?')) return;
+        templates = templates.filter((t) => t.id !== id);
+        saveTemplates();
+        updateHeader();
+        renderTemplatesView();
+        showToast('Template deleted');
+        return;
+      }
+
+      const quickBtn = e.target.closest('.quick-add-btn');
+      if (quickBtn) {
+        e.stopPropagation();
+        prefillFromWorkout(quickBtn.dataset.quickWorkout);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      const row = e.target.closest('.set-row');
+      if (row && row.dataset.setId) {
+        openEditModal(row.dataset.setId);
+      }
+    });
+
+    // History search & filters
+    historySearch.addEventListener('input', () => {
+      historySearchQuery = historySearch.value;
+      renderHistoryView();
+    });
+
+    historyTypeFilters.addEventListener('click', (e) => {
+      const pill = e.target.closest('.filter-pill');
+      if (!pill) return;
+      historyFilterType = pill.dataset.filter;
+      historyTypeFilters.querySelectorAll('.filter-pill').forEach((p) => {
+        p.classList.toggle('active', p === pill);
+      });
+      renderHistoryView();
+    });
+
+    // Progress workout select
+    progressWorkoutSelect.addEventListener('change', renderProgressView);
+
+    // Review / Check-in events
+    reviewScopeControl.addEventListener('click', (e) => {
+      const btn = e.target.closest('.seg-btn');
+      if (!btn) return;
+      reviewScope = btn.dataset.scope === 'week' ? 'week' : 'day';
+      updateHeader();
+      renderReviewView();
+    });
+
+    reviewPrevDayBtn.addEventListener('click', () => {
+      reviewDateKey = shiftDateKey(reviewDateKey, -1);
+      renderReviewView();
+    });
+
+    reviewNextDayBtn.addEventListener('click', () => {
+      const todayKey = getTodayKey();
+      if (reviewDateKey < todayKey) {
+        reviewDateKey = shiftDateKey(reviewDateKey, 1);
+        renderReviewView();
+      }
+    });
+
+    reviewGoalPills.addEventListener('click', (e) => {
+      const btn = e.target.closest('.opt-pill');
+      if (!btn) return;
+      settings.goal = btn.dataset.goal;
+      saveSettings();
+      renderReviewView();
+    });
+
+    checkinBodyweightInput.addEventListener('input', () => {
+      const ci = getOrCreateCheckin(reviewDateKey);
+      const raw = checkinBodyweightInput.value.trim();
+      ci.bodyweight = raw === '' ? null : parseFloat(raw);
+      ci.bodyweightUnit = settings.unit;
+      saveCheckins();
+      geminiPromptPreview.textContent = buildSingleDayPrompt(reviewDateKey);
+    });
+    if (pasteBwBtn) {
+      pasteBwBtn.addEventListener('click', handlePasteBodyweight);
+    }
+
+    reviewCheckinCard.addEventListener('click', (e) => {
+      const jointBtn = e.target.closest('[data-joint]');
+      if (jointBtn) {
+        const j = jointBtn.dataset.joint;
+        const ci = getOrCreateCheckin(reviewDateKey);
+        if (!Array.isArray(ci.joints)) ci.joints = [];
+        if (j === 'None') {
+          ci.joints = ci.joints.includes('None') ? [] : ['None'];
+        } else {
+          ci.joints = ci.joints.filter((x) => x !== 'None');
+          if (ci.joints.includes(j)) {
+            ci.joints = ci.joints.filter((x) => x !== j);
+          } else {
+            ci.joints.push(j);
+          }
+        }
+        saveCheckins();
+        renderReviewView();
+        return;
+      }
+
+      const optBtn = e.target.closest('[data-checkin-field] .opt-pill');
+      if (optBtn) {
+        const field = optBtn.closest('[data-checkin-field]').dataset.checkinField;
+        const val = optBtn.dataset.val;
+        const ci = getOrCreateCheckin(reviewDateKey);
+        ci[field] = ci[field] === val ? '' : val;
+        saveCheckins();
+        renderReviewView();
+      }
+    });
+
+    checkinNoteInput.addEventListener('input', () => {
+      const ci = getOrCreateCheckin(reviewDateKey);
+      ci.note = checkinNoteInput.value;
+      saveCheckins();
+      geminiPromptPreview.textContent = buildSingleDayPrompt(reviewDateKey);
+    });
+
+    promptLangBtn.addEventListener('click', () => {
+      settings.promptLang = settings.promptLang === 'zh' ? 'en' : 'zh';
+      saveSettings();
+      renderReviewView();
+    });
+
+    copyGeminiBtn.addEventListener('click', () => handleCopyForGemini(false));
+    copyOpenGeminiBtn.addEventListener('click', () => handleCopyForGemini(true));
+
+    // Edit Modal
+    editForm.addEventListener('submit', handleEditSubmit);
+    editCloseBtn.addEventListener('click', closeEditModal);
+    editDeleteBtn.addEventListener('click', handleDeleteSet);
+    editModal.addEventListener('click', (e) => {
+      if (e.target === editModal) closeEditModal();
+    });
+
+    // Backup Modal
+    backupOpenBtn.addEventListener('click', () => backupModal.classList.remove('hidden'));
+    backupCloseBtn.addEventListener('click', () => backupModal.classList.add('hidden'));
+    backupModal.addEventListener('click', (e) => {
+      if (e.target === backupModal) backupModal.classList.add('hidden');
+    });
+    exportBtn.addEventListener('click', handleExport);
+    importInput.addEventListener('change', handleImport);
+    clearAllBtn.addEventListener('click', handleClearAll);
+    if (checkUpdateBtn) {
+      checkUpdateBtn.addEventListener('click', () => checkForUpdates(true));
+    }
+  }
+
+  // --- Auto-Update & Service Worker Registration ---
+  async function applyAppUpdate(nextVersionLabel) {
+    if (isReloadingForUpdate) return;
+    isReloadingForUpdate = true;
+
+    showToast(
+      nextVersionLabel ? `Updating to ${nextVersionLabel}...` : 'Updating to latest version...'
+    );
+
+    try {
+      if (swRegistration) {
+        await swRegistration.update();
+        if (swRegistration.waiting) {
+          swRegistration.waiting.postMessage({ type: 'SKIP_WAITING' });
+        }
+      }
+    } catch {
+      // Proceed to cache clear + reload
+    }
+
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+    } catch {
+      // Safe to ignore
+    }
+
+    setTimeout(() => {
+      window.location.reload();
+    }, 350);
+  }
+
+  async function checkForUpdates(manual = false) {
+    if (!navigator.onLine) {
+      if (manual) showToast("You're offline");
+      return;
+    }
+
+    const now = Date.now();
+    if (!manual && now - lastUpdateCheckAt < 30000) return;
+    lastUpdateCheckAt = now;
+
+    if (manual && checkUpdateBtn) {
+      checkUpdateBtn.disabled = true;
+      checkUpdateBtn.textContent = 'Checking...';
+    }
+
+    try {
+      const res = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && typeof data.version === 'string' && data.version !== APP_VERSION) {
+          await applyAppUpdate(data.version);
+          return;
+        }
+      }
+
+      if (swRegistration) {
+        await swRegistration.update();
+        if (swRegistration.waiting) {
+          await applyAppUpdate();
+          return;
+        }
+      }
+
+      if (manual) {
+        showToast(`Up to date (${APP_VERSION})`);
+      }
+    } catch {
+      if (manual) {
+        showToast('Could not check updates');
+      }
+    } finally {
+      if (manual && checkUpdateBtn) {
+        checkUpdateBtn.disabled = false;
+        checkUpdateBtn.textContent = 'Check Now';
+      }
+    }
+  }
+
+  function registerServiceWorker() {
+    if ('serviceWorker' in navigator) {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (hadController && !isReloadingForUpdate) {
+          isReloadingForUpdate = true;
+          showToast('Updated to latest version');
+          window.location.reload();
+        }
+      });
+
+      window.addEventListener('load', () => {
+        navigator.serviceWorker
+          .register('./sw.js', { updateViaCache: 'none' })
+          .then((reg) => {
+            swRegistration = reg;
+            if (reg.waiting) {
+              reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+            }
+            reg.addEventListener('updatefound', () => {
+              const installing = reg.installing;
+              if (!installing) return;
+              installing.addEventListener('statechange', () => {
+                if (installing.state === 'installed' && navigator.serviceWorker.controller) {
+                  installing.postMessage({ type: 'SKIP_WAITING' });
+                }
+              });
+            });
+          })
+          .catch(() => {
+            // Safe to ignore if opened via file:// or unsupported context
+          });
+
+        // Silent version check on load
+        checkForUpdates(false);
+      });
+    } else {
+      window.addEventListener('load', () => checkForUpdates(false));
+    }
+
+    // Re-check when returning to the iPhone PWA from background
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        checkForUpdates(false);
+      }
+    });
+  }
+
+  // --- Init ---
+  function init() {
+    if (appVersionBadge) appVersionBadge.textContent = APP_VERSION;
+    if (settingsVersionText) settingsVersionText.textContent = APP_VERSION;
+    if (settingsVersionInline) settingsVersionInline.textContent = APP_VERSION;
+    applyUnitUI();
+    bindEvents();
+    updateHeader();
+    renderLogView();
+    applyUrlSyncParams();
+    registerServiceWorker();
+  }
+
+  init();
+})();
