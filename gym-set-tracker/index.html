@@ -15,7 +15,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=2.5" />
+  <link rel="stylesheet" href="styles.css?v=2.6" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -24,7 +24,7 @@
       <div class="header-left">
         <div class="title-row">
           <h1 class="app-title" id="header-title">Today</h1>
-          <span class="version-badge" id="app-version-badge">v2.5</span>
+          <span class="version-badge" id="app-version-badge">v2.6</span>
         </div>
         <p class="app-subtitle" id="header-subtitle"></p>
       </div>
@@ -241,6 +241,11 @@
             <span class="section-meta" id="checkin-saved-hint">Auto-saved</span>
           </div>
 
+          <div class="segmented-control two-seg" id="checkin-day-type-control" role="radiogroup" aria-label="Day type">
+            <button type="button" class="seg-btn active" data-day-type="training" role="radio" aria-checked="true">Training Day</button>
+            <button type="button" class="seg-btn" data-day-type="rest" role="radio" aria-checked="false">Rest Day</button>
+          </div>
+
           <div class="field-group">
             <div class="field-label-row">
               <label for="checkin-bodyweight" class="field-label">Morning Weight (<span class="dynamic-unit">kg</span>) <span class="optional-tag">fasted</span></label>
@@ -289,23 +294,45 @@
             </div>
           </div>
 
-          <div class="field-group">
-            <span class="field-label">Pre-Workout Caffeine</span>
-            <div class="option-pills" data-checkin-field="caffeine">
-              <button type="button" class="opt-pill" data-val="None">None</button>
-              <button type="button" class="opt-pill" data-val="Coffee">Coffee</button>
-              <button type="button" class="opt-pill" data-val="Monster">Monster</button>
-              <button type="button" class="opt-pill" data-val="Red Bull">Red Bull</button>
-              <button type="button" class="opt-pill" data-val="Pre-Workout">Pre-Workout</button>
+          <div id="checkin-training-fields" class="checkin-training-fields">
+            <div class="field-group">
+              <span class="field-label">Pre-Workout Caffeine</span>
+              <div class="option-pills" data-checkin-field="caffeine">
+                <button type="button" class="opt-pill" data-val="None">None</button>
+                <button type="button" class="opt-pill" data-val="Coffee">Coffee</button>
+                <button type="button" class="opt-pill" data-val="Monster">Monster</button>
+                <button type="button" class="opt-pill" data-val="Red Bull">Red Bull</button>
+                <button type="button" class="opt-pill" data-val="Pre-Workout">Pre-Workout</button>
+              </div>
             </div>
-          </div>
 
-          <div class="field-group">
-            <span class="field-label">Pre-Workout Carbs</span>
-            <div class="option-pills" data-checkin-field="carbs">
-              <button type="button" class="opt-pill" data-val="Fasted">Fasted</button>
-              <button type="button" class="opt-pill" data-val="Light Carbs">Light Carbs</button>
-              <button type="button" class="opt-pill" data-val="Full Meal">Full Meal</button>
+            <div class="field-group">
+              <span class="field-label">Pre-Workout Carbs</span>
+              <div class="option-pills" data-checkin-field="carbs">
+                <button type="button" class="opt-pill" data-val="Fasted">Fasted</button>
+                <button type="button" class="opt-pill" data-val="Light Carbs">Light Carbs</button>
+                <button type="button" class="opt-pill" data-val="Full Meal">Full Meal</button>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <span class="field-label">Muscle Feel / Pump</span>
+              <div class="option-pills" data-checkin-field="pump">
+                <button type="button" class="opt-pill" data-val="Weak">Weak</button>
+                <button type="button" class="opt-pill" data-val="OK">OK</button>
+                <button type="button" class="opt-pill" data-val="Good">Good</button>
+                <button type="button" class="opt-pill" data-val="Great">Great</button>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <span class="field-label">Overall Effort</span>
+              <div class="option-pills" data-checkin-field="effort">
+                <button type="button" class="opt-pill" data-val="Easy">Easy</button>
+                <button type="button" class="opt-pill" data-val="Just Right">Just Right</button>
+                <button type="button" class="opt-pill" data-val="Hard">Hard</button>
+                <button type="button" class="opt-pill" data-val="All Out">All Out</button>
+              </div>
             </div>
           </div>
 
@@ -316,26 +343,6 @@
               <button type="button" class="opt-pill" data-val="Normal">Normal</button>
               <button type="button" class="opt-pill" data-val="Tired">Tired</button>
               <button type="button" class="opt-pill" data-val="Drained">Drained</button>
-            </div>
-          </div>
-
-          <div class="field-group">
-            <span class="field-label">Muscle Feel / Pump</span>
-            <div class="option-pills" data-checkin-field="pump">
-              <button type="button" class="opt-pill" data-val="Weak">Weak</button>
-              <button type="button" class="opt-pill" data-val="OK">OK</button>
-              <button type="button" class="opt-pill" data-val="Good">Good</button>
-              <button type="button" class="opt-pill" data-val="Great">Great</button>
-            </div>
-          </div>
-
-          <div class="field-group">
-            <span class="field-label">Overall Effort</span>
-            <div class="option-pills" data-checkin-field="effort">
-              <button type="button" class="opt-pill" data-val="Easy">Easy</button>
-              <button type="button" class="opt-pill" data-val="Just Right">Just Right</button>
-              <button type="button" class="opt-pill" data-val="Hard">Hard</button>
-              <button type="button" class="opt-pill" data-val="All Out">All Out</button>
             </div>
           </div>
 
@@ -672,7 +679,7 @@
         <div class="setting-row">
           <div>
             <div class="setting-label">App Updates</div>
-            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.5</span></div>
+            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.6</span></div>
           </div>
           <button type="button" id="check-update-btn" class="secondary-btn">Check Now</button>
         </div>
@@ -718,7 +725,7 @@
           <button type="button" id="clear-all-btn" class="danger-btn small">Clear</button>
         </div>
       </div>
-      <p class="storage-note">IronLog <span id="settings-version-text">v2.5</span> · Stored privately on your iPhone, 100% offline.</p>
+      <p class="storage-note">IronLog <span id="settings-version-text">v2.6</span> · Stored privately on your iPhone, 100% offline.</p>
     </div>
   </div>
 
@@ -734,6 +741,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=2.5"></script>
+  <script src="app.js?v=2.6"></script>
 </body>
 </html>

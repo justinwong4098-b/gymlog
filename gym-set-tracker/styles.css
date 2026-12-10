@@ -1412,6 +1412,7 @@ body {
 /* Review / Check-in Styles */
 .review-top-card,
 .checkin-card,
+.checkin-training-fields,
 .gemini-card {
   display: flex;
   flex-direction: column;

@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v2.5';
+  const APP_VERSION = 'v2.6';
   const STORAGE_KEY = 'ironlog_sets_v1';
   const SETTINGS_KEY = 'ironlog_settings_v1';
   const TEMPLATES_KEY = 'ironlog_templates_v1';
@@ -107,6 +107,8 @@
   const reviewWeekSub = document.getElementById('review-week-sub');
   const reviewGoalPills = document.getElementById('review-goal-pills');
   const reviewCheckinCard = document.getElementById('review-checkin-card');
+  const checkinDayTypeControl = document.getElementById('checkin-day-type-control');
+  const checkinTrainingFields = document.getElementById('checkin-training-fields');
   const reviewWeeklyCard = document.getElementById('review-weekly-card');
   const weeklyMfpCsvInput = document.getElementById('weekly-mfp-csv-input');
   const weeklyStatsGrid = document.getElementById('weekly-stats-grid');
@@ -1427,6 +1429,7 @@
   function getOrCreateCheckin(dateKey) {
     if (!checkins[dateKey]) {
       checkins[dateKey] = {
+        isRestDay: false,
         bodyweight: null,
         bodyweightUnit: settings.unit,
         calories: null,
@@ -1685,26 +1688,47 @@
     const prevBw = getPreviousBodyweightEntry(dateKey);
 
     const isToday = dateKey === getTodayKey();
+    const isRest = Boolean(ci.isRestDay);
     const lines = [];
     if (isZh) {
-      lines.push(
-        isToday
-          ? '以下是今天的訓練紀錄與體感，幫我分析一下：'
-          : `以下是 ${dateKey} 的訓練紀錄與體感，幫我分析一下：`
-      );
+      if (isRest) {
+        lines.push(
+          isToday
+            ? '今天是休息日，以下是今天的空腹體重、飲食與恢復狀態，幫我看一下：'
+            : `${dateKey} 是休息日，以下是當天的空腹體重、飲食與恢復狀態，幫我看一下：`
+        );
+      } else {
+        lines.push(
+          isToday
+            ? '以下是今天的訓練紀錄與體感，幫我分析一下：'
+            : `以下是 ${dateKey} 的訓練紀錄與體感，幫我分析一下：`
+        );
+      }
       lines.push('');
       lines.push('【基本資訊】');
-      lines.push(`- 日期：${dateKey}${dayName ? `（課表：${dayName}）` : ''}`);
+      lines.push(
+        `- 日期：${dateKey}${isRest ? '（休息日）' : dayName ? `（課表：${dayName}）` : ''}`
+      );
       lines.push(`- 訓練目標：${settings.goal}`);
     } else {
-      lines.push(
-        isToday
-          ? "Below is today's workout and check-in, please help me analyze it:"
-          : `Below is my workout and check-in for ${dateKey}, please help me analyze it:`
-      );
+      if (isRest) {
+        lines.push(
+          isToday
+            ? 'Today is a rest day. Below is my fasted weight, nutrition, and recovery check-in:'
+            : `${dateKey} was a rest day. Below is my fasted weight, nutrition, and recovery check-in:`
+        );
+      } else {
+        lines.push(
+          isToday
+            ? "Below is today's workout and check-in, please help me analyze it:"
+            : `Below is my workout and check-in for ${dateKey}, please help me analyze it:`
+        );
+      }
       lines.push('');
       lines.push('[SESSION CONTEXT]');
-      lines.push(`- Date: ${dateKey}${dayName ? ` (Routine: ${dayName})` : ''}`);
+      lines.push(
+        `- Date: ${dateKey}${isRest ? ' (Rest Day)' : dayName ? ` (Routine: ${dayName})` : ''}`
+      );
       lines.push(`- Training Goal: ${settings.goal}`);
     }
 
@@ -1738,10 +1762,10 @@
     } else if (dayNutrMode === 'manual' && macroLine) {
       lines.push(isZh ? `- 當日飲食營養（MyFitnessPal）：${macroLine}` : `- Daily Nutrition (MyFitnessPal): ${macroLine}`);
     }
-    if (ci.caffeine) {
+    if (!isRest && ci.caffeine) {
       lines.push(isZh ? `- 練前咖啡 / 提神：${ci.caffeine}` : `- Pre-Workout Caffeine: ${ci.caffeine}`);
     }
-    if (ci.carbs) {
+    if (!isRest && ci.carbs) {
       lines.push(isZh ? `- 練前碳水攝取：${ci.carbs}` : `- Pre-Workout Carbs: ${ci.carbs}`);
     }
     if (ci.sleep) {
@@ -1750,10 +1774,10 @@
     if (ci.fatigue) {
       lines.push(isZh ? `- 精力 / 疲勞狀態：${ci.fatigue}` : `- Energy / Fatigue: ${ci.fatigue}`);
     }
-    if (ci.pump) {
+    if (!isRest && ci.pump) {
       lines.push(isZh ? `- 目標肌群感受度 / 充血：${ci.pump}` : `- Muscle Feel / Pump: ${ci.pump}`);
     }
-    if (ci.effort) {
+    if (!isRest && ci.effort) {
       lines.push(isZh ? `- 整體訓練強度：${ci.effort}` : `- Overall Effort: ${ci.effort}`);
     }
     if (Array.isArray(ci.joints) && ci.joints.length > 0) {
@@ -1767,75 +1791,85 @@
       lines.push(isZh ? `- 補充筆記：${ci.note.trim()}` : `- Extra Note: ${ci.note.trim()}`);
     }
 
-    lines.push('');
-    lines.push(isZh ? '【當日訓練明細】' : '[WORKOUT LOG]');
+    if (!(isRest && daySets.length === 0)) {
+      lines.push('');
+      lines.push(isZh ? '【當日訓練明細】' : '[WORKOUT LOG]');
 
-    if (daySets.length === 0) {
-      lines.push(isZh ? '（當日未記錄任何訓練組數 / 休息日）' : '(No workout sets logged — rest day)');
-    } else {
-      // Group chronologically in the order performed
-      const exOrder = [];
-      const exMap = new Map();
-      for (const s of daySets) {
-        const key = s.workout.toLowerCase();
-        if (!exMap.has(key)) {
-          exMap.set(key, { name: s.workout, sets: [] });
-          exOrder.push(key);
+      if (daySets.length === 0) {
+        lines.push(isZh ? '（當日未記錄任何訓練組數 / 休息日）' : '(No workout sets logged — rest day)');
+      } else {
+        // Group chronologically in the order performed
+        const exOrder = [];
+        const exMap = new Map();
+        for (const s of daySets) {
+          const key = s.workout.toLowerCase();
+          if (!exMap.has(key)) {
+            exMap.set(key, { name: s.workout, sets: [] });
+            exOrder.push(key);
+          }
+          exMap.get(key).sets.push(s);
         }
-        exMap.get(key).sets.push(s);
-      }
 
-      const comparisons = [];
-      exOrder.forEach((key, idx) => {
-        const grp = exMap.get(key);
-        lines.push(`${idx + 1}. ${grp.name} (${grp.sets.length} sets)`);
-        grp.sets.forEach((s, sIdx) => {
-          const typeLabel = (SET_TYPE_META[s.setType] || SET_TYPE_META.normal).label;
-          const remarkPart = s.remark ? ` | Note: ${s.remark}` : '';
-          lines.push(
-            `   - Set ${sIdx + 1} [${typeLabel}]: ${formatWeight(s.weight)} ${s.unit || 'kg'} × ${s.reps} reps${remarkPart}`
-          );
+        const comparisons = [];
+        exOrder.forEach((key, idx) => {
+          const grp = exMap.get(key);
+          lines.push(`${idx + 1}. ${grp.name} (${grp.sets.length} sets)`);
+          grp.sets.forEach((s, sIdx) => {
+            const typeLabel = (SET_TYPE_META[s.setType] || SET_TYPE_META.normal).label;
+            const remarkPart = s.remark ? ` | Note: ${s.remark}` : '';
+            lines.push(
+              `   - Set ${sIdx + 1} [${typeLabel}]: ${formatWeight(s.weight)} ${s.unit || 'kg'} × ${s.reps} reps${remarkPart}`
+            );
+          });
+
+          // Build comparison vs last session
+          const prev = getPreviousSessionComparison(grp.name, dateKey);
+          if (prev) {
+            const todayTop = grp.sets.filter((s) => s.setType === 'top');
+            const todayBest = (todayTop.length > 0 ? todayTop : grp.sets).reduce((b, cur) =>
+              cur.weight > b.weight || (cur.weight === b.weight && cur.reps > b.reps) ? cur : b
+            );
+            const diffW = Math.round((todayBest.weight - prev.best.weight) * 100) / 100;
+            const diffR = todayBest.reps - prev.best.reps;
+            const deltaStr =
+              todayBest.unit === prev.best.unit
+                ? diffW !== 0
+                  ? `${diffW > 0 ? '+' : ''}${formatWeight(diffW)} ${todayBest.unit}`
+                  : diffR !== 0
+                    ? `${diffR > 0 ? '+' : ''}${diffR} reps`
+                    : 'Same weight & reps'
+                : '';
+            comparisons.push(
+              `- ${grp.name}: Today ${formatWeight(todayBest.weight)}${todayBest.unit || 'kg'} × ${todayBest.reps} vs Last (${prev.date}) ${formatWeight(prev.best.weight)}${prev.best.unit || 'kg'} × ${prev.best.reps}${deltaStr ? ` (${deltaStr})` : ''}`
+            );
+          }
         });
 
-        // Build comparison vs last session
-        const prev = getPreviousSessionComparison(grp.name, dateKey);
-        if (prev) {
-          const todayTop = grp.sets.filter((s) => s.setType === 'top');
-          const todayBest = (todayTop.length > 0 ? todayTop : grp.sets).reduce((b, cur) =>
-            cur.weight > b.weight || (cur.weight === b.weight && cur.reps > b.reps) ? cur : b
-          );
-          const diffW = Math.round((todayBest.weight - prev.best.weight) * 100) / 100;
-          const diffR = todayBest.reps - prev.best.reps;
-          const deltaStr =
-            todayBest.unit === prev.best.unit
-              ? diffW !== 0
-                ? `${diffW > 0 ? '+' : ''}${formatWeight(diffW)} ${todayBest.unit}`
-                : diffR !== 0
-                  ? `${diffR > 0 ? '+' : ''}${diffR} reps`
-                  : 'Same weight & reps'
-              : '';
-          comparisons.push(
-            `- ${grp.name}: Today ${formatWeight(todayBest.weight)}${todayBest.unit || 'kg'} × ${todayBest.reps} vs Last (${prev.date}) ${formatWeight(prev.best.weight)}${prev.best.unit || 'kg'} × ${prev.best.reps}${deltaStr ? ` (${deltaStr})` : ''}`
-          );
+        if (comparisons.length > 0) {
+          lines.push('');
+          lines.push(isZh ? '【與上一次同動作最佳組對比】' : '[COMPARISON VS PREVIOUS SESSION]');
+          comparisons.forEach((c) => lines.push(c));
         }
-      });
-
-      if (comparisons.length > 0) {
-        lines.push('');
-        lines.push(isZh ? '【與上一次同動作最佳組對比】' : '[COMPARISON VS PREVIOUS SESSION]');
-        comparisons.forEach((c) => lines.push(c));
       }
     }
 
     lines.push('');
     if (isZh) {
-      lines.push(
-        `幫我看一下這次的進步與恢復狀況，以及下次練${dayName ? `「${dayName}」` : '這套課表'}的重量／次數建議。`
-      );
+      if (isRest) {
+        lines.push('幫我看一下今天的恢復與飲食狀況，以及下次訓練需要注意的地方。');
+      } else {
+        lines.push(
+          `幫我看一下這次的進步與恢復狀況，以及下次練${dayName ? `「${dayName}」` : '這套課表'}的重量／次數建議。`
+        );
+      }
     } else {
-      lines.push(
-        `Please review my progress & recovery today, and suggest weight/rep adjustments for my next ${dayName ? `"${dayName}" ` : ''}session.`
-      );
+      if (isRest) {
+        lines.push('Please check my recovery and nutrition today, and let me know anything to keep in mind for my next session.');
+      } else {
+        lines.push(
+          `Please review my progress & recovery today, and suggest weight/rep adjustments for my next ${dayName ? `"${dayName}" ` : ''}session.`
+        );
+      }
     }
 
     return lines.join('\n');
@@ -1956,17 +1990,18 @@
 
       if (ci) {
         const metaParts = [];
+        const isRestDayRow = Boolean(ci.isRestDay) && dSets.length === 0;
         if (ci.bodyweight !== null && ci.bodyweight !== '' && Number.isFinite(Number(ci.bodyweight))) {
           metaParts.push(`BW ${formatWeight(ci.bodyweight)}${ci.bodyweightUnit || settings.unit}`);
         }
         const compactMacro = formatCompactMacro(ci);
         if (compactMacro) metaParts.push(compactMacro);
-        if (ci.caffeine) metaParts.push(`Caffeine: ${ci.caffeine}`);
-        if (ci.carbs) metaParts.push(`Carbs: ${ci.carbs}`);
+        if (!isRestDayRow && ci.caffeine) metaParts.push(`Caffeine: ${ci.caffeine}`);
+        if (!isRestDayRow && ci.carbs) metaParts.push(`Carbs: ${ci.carbs}`);
         if (ci.sleep) metaParts.push(`Sleep: ${ci.sleep}`);
         if (ci.fatigue) metaParts.push(`Energy: ${ci.fatigue}`);
-        if (ci.pump) metaParts.push(`Pump: ${ci.pump}`);
-        if (ci.effort) metaParts.push(`Effort: ${ci.effort}`);
+        if (!isRestDayRow && ci.pump) metaParts.push(`Pump: ${ci.pump}`);
+        if (!isRestDayRow && ci.effort) metaParts.push(`Effort: ${ci.effort}`);
         if (Array.isArray(ci.joints) && ci.joints.length > 0 && !(ci.joints.length === 1 && ci.joints[0] === 'None')) {
           metaParts.push(`Joints: ${ci.joints.join('/')}`);
         }
@@ -2053,6 +2088,21 @@
 
       // Populate check-in card for reviewDateKey
       const ci = checkins[reviewDateKey] || {};
+      const isRest = Boolean(ci.isRestDay);
+      if (checkinDayTypeControl) {
+        checkinDayTypeControl.querySelectorAll('.seg-btn').forEach((btn) => {
+          const isAct = (btn.dataset.dayType === 'rest') === isRest;
+          btn.classList.toggle('active', isAct);
+          btn.setAttribute('aria-checked', String(isAct));
+        });
+      }
+      if (checkinTrainingFields) {
+        checkinTrainingFields.classList.toggle('hidden', isRest);
+      }
+      if (isRest && daySets.length === 0) {
+        reviewDateSub.textContent = 'Rest Day';
+      }
+
       checkinBodyweightInput.value =
         ci.bodyweight !== null && ci.bodyweight !== undefined && ci.bodyweight !== ''
           ? String(ci.bodyweight)
@@ -2076,7 +2126,18 @@
 
       const effectiveNutrMode =
         ci.nutritionMode || (hasMacroData(ci) ? 'manual' : settings.singleDayNutrition);
-      if (checkinNutritionModePills) {
+      if (checkinDayTypeControl) {
+      checkinDayTypeControl.addEventListener('click', (e) => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn) return;
+        const ci = getOrCreateCheckin(reviewDateKey);
+        ci.isRestDay = btn.dataset.dayType === 'rest';
+        saveCheckins();
+        renderReviewView();
+      });
+    }
+
+    if (checkinNutritionModePills) {
         checkinNutritionModePills.querySelectorAll('.opt-pill').forEach((btn) => {
           btn.classList.toggle('selected', btn.dataset.nutrMode === effectiveNutrMode);
         });
@@ -2109,7 +2170,9 @@
       });
 
       checkinNoteInput.value = ci.note || '';
-      geminiSummaryMeta.textContent = 'Includes today’s sets, comparison vs last session & check-in';
+      geminiSummaryMeta.textContent = isRest
+        ? 'Rest day mode · includes fasted weight, nutrition & recovery'
+        : 'Includes today’s sets, comparison vs last session & check-in';
     } else {
       renderSundayWeeklyCard();
       geminiSummaryMeta.textContent = 'Includes Mon–Sun workouts, MyFitnessPal 7-day macros, fasted weight & Sunday review';
@@ -3766,6 +3829,17 @@
     bindMacroInput(checkinProteinInput, 'protein');
     bindMacroInput(checkinCarbsGInput, 'carbsG');
     bindMacroInput(checkinFatInput, 'fat');
+
+    if (checkinDayTypeControl) {
+      checkinDayTypeControl.addEventListener('click', (e) => {
+        const btn = e.target.closest('.seg-btn');
+        if (!btn) return;
+        const ci = getOrCreateCheckin(reviewDateKey);
+        ci.isRestDay = btn.dataset.dayType === 'rest';
+        saveCheckins();
+        renderReviewView();
+      });
+    }
 
     if (checkinNutritionModePills) {
       checkinNutritionModePills.addEventListener('click', (e) => {
