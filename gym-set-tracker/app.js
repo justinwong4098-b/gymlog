@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v2.6';
+  const APP_VERSION = 'v2.7';
   const STORAGE_KEY = 'ironlog_sets_v1';
   const SETTINGS_KEY = 'ironlog_settings_v1';
   const TEMPLATES_KEY = 'ironlog_templates_v1';
@@ -47,7 +47,9 @@
   let calendarMonth = new Date().getMonth();
   let selectedCalendarDate = getTodayKey();
   let selectedSetType = 'normal';
+  let selectedRestTime = '';
   let editSetType = 'normal';
+  let editRestTime = '';
   let historyFilterType = 'all';
   let historySearchQuery = '';
   let toastTimer = null;
@@ -76,6 +78,7 @@
   const backoffCalcPills = document.getElementById('backoff-calc-pills');
   const weightInput = document.getElementById('weight-input');
   const repsInput = document.getElementById('reps-input');
+  const restTimePills = document.getElementById('rest-time-pills');
   const remarkInput = document.getElementById('remark-input');
   const todaySummaryMeta = document.getElementById('today-summary-meta');
   const todayDayNamePill = document.getElementById('today-day-name-pill');
@@ -182,6 +185,7 @@
   const editCloseBtn = document.getElementById('edit-close-btn');
   const editDeleteBtn = document.getElementById('edit-delete-btn');
   const editTypeControl = document.getElementById('edit-type-control');
+  const editRestTimePills = document.getElementById('edit-rest-time-pills');
 
   const backupModal = document.getElementById('backup-modal');
   const backupOpenBtn = document.getElementById('backup-open-btn');
@@ -695,6 +699,22 @@
     });
   }
 
+  function setFormRestTime(val) {
+    selectedRestTime = val || '';
+    if (!restTimePills) return;
+    restTimePills.querySelectorAll('.opt-pill').forEach((btn) => {
+      btn.classList.toggle('selected', btn.dataset.rest === selectedRestTime);
+    });
+  }
+
+  function setEditRestTime(val) {
+    editRestTime = val || '';
+    if (!editRestTimePills) return;
+    editRestTimePills.querySelectorAll('.opt-pill').forEach((btn) => {
+      btn.classList.toggle('selected', btn.dataset.rest === editRestTime);
+    });
+  }
+
   function updateClearWorkoutBtn() {
     clearWorkoutBtn.classList.toggle('hidden', workoutInput.value.trim().length === 0);
   }
@@ -743,6 +763,9 @@
   function renderSetRowHtml(set, indexNumber) {
     const meta = SET_TYPE_META[set.setType] || SET_TYPE_META.normal;
     const unit = set.unit || 'kg';
+    const restHtml = set.restTime
+      ? `<span class="set-rest-tag">Rest ${escapeHtml(set.restTime)}</span>`
+      : '';
     const remarkHtml = set.remark
       ? `<div class="set-remark">${escapeHtml(set.remark)}</div>`
       : '';
@@ -756,6 +779,7 @@
               <span class="set-weight">${formatWeight(set.weight)} ${escapeHtml(unit)}</span>
               <span class="set-x">×</span>
               <span class="set-reps">${set.reps} ${set.reps === 1 ? 'rep' : 'reps'}</span>
+              ${restHtml}
             </div>
             ${remarkHtml}
           </div>
@@ -1816,9 +1840,10 @@
           lines.push(`${idx + 1}. ${grp.name} (${grp.sets.length} sets)`);
           grp.sets.forEach((s, sIdx) => {
             const typeLabel = (SET_TYPE_META[s.setType] || SET_TYPE_META.normal).label;
+            const restPart = s.restTime ? ` | Rest: ${s.restTime}` : '';
             const remarkPart = s.remark ? ` | Note: ${s.remark}` : '';
             lines.push(
-              `   - Set ${sIdx + 1} [${typeLabel}]: ${formatWeight(s.weight)} ${s.unit || 'kg'} × ${s.reps} reps${remarkPart}`
+              `   - Set ${sIdx + 1} [${typeLabel}]: ${formatWeight(s.weight)} ${s.unit || 'kg'} × ${s.reps} reps${restPart}${remarkPart}`
             );
           });
 
@@ -3186,6 +3211,7 @@
       unit: settings.unit,
       setType: selectedSetType,
       reps,
+      restTime: selectedRestTime,
       remark
     };
 
@@ -3223,6 +3249,7 @@
     editRemarkInput.value = item.remark || '';
     editUnitLabel.textContent = item.unit || settings.unit;
     setEditFormType(item.setType || 'normal');
+    setEditRestTime(item.restTime || '');
 
     editModal.classList.remove('hidden');
   }
@@ -3251,6 +3278,7 @@
     item.weight = weight;
     item.reps = reps;
     item.setType = editSetType;
+    item.restTime = editRestTime;
     item.remark = remark;
 
     saveSets();
@@ -3331,6 +3359,7 @@
               unit: item.unit === 'lb' ? 'lb' : 'kg',
               setType: ['top', 'backoff', 'normal'].includes(item.setType) ? item.setType : 'normal',
               reps: Math.max(1, parseInt(item.reps, 10)),
+              restTime: typeof item.restTime === 'string' ? item.restTime : '',
               remark: typeof item.remark === 'string' ? item.remark : ''
             });
             existingIds.add(id);
@@ -3457,6 +3486,24 @@
       btn.addEventListener('click', () => setEditFormType(btn.dataset.type));
     });
 
+    // Rest time pills (Log form & Edit modal — tap again to toggle off)
+    if (restTimePills) {
+      restTimePills.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-rest]');
+        if (!btn) return;
+        const val = btn.dataset.rest;
+        setFormRestTime(selectedRestTime === val ? '' : val);
+      });
+    }
+    if (editRestTimePills) {
+      editRestTimePills.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-rest]');
+        if (!btn) return;
+        const val = btn.dataset.rest;
+        setEditRestTime(editRestTime === val ? '' : val);
+      });
+    }
+
     // Stepper buttons
     document.querySelectorAll('.step-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -3495,6 +3542,7 @@
       weightInput.value = '';
       repsInput.value = '';
       remarkInput.value = '';
+      setFormRestTime('');
       updateClearWorkoutBtn();
       renderWorkoutSuggestions();
       renderActivePlan();

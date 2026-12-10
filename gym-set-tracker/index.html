@@ -15,7 +15,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=2.6" />
+  <link rel="stylesheet" href="styles.css?v=2.7" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -24,7 +24,7 @@
       <div class="header-left">
         <div class="title-row">
           <h1 class="app-title" id="header-title">Today</h1>
-          <span class="version-badge" id="app-version-badge">v2.6</span>
+          <span class="version-badge" id="app-version-badge">v2.7</span>
         </div>
         <p class="app-subtitle" id="header-subtitle"></p>
       </div>
@@ -151,12 +151,21 @@
           </div>
 
           <div class="field-group">
+            <span class="field-label">Rest Time <span class="optional-tag">optional</span></span>
+            <div class="option-pills rest-pills" id="rest-time-pills">
+              <button type="button" class="opt-pill" data-rest="1m">1 min</button>
+              <button type="button" class="opt-pill" data-rest="1m 30s">1 min 30s</button>
+              <button type="button" class="opt-pill" data-rest="2m">2 min</button>
+            </div>
+          </div>
+
+          <div class="field-group">
             <label for="remark-input" class="field-label">Remark <span class="optional-tag">optional</span></label>
             <input
               type="text"
               id="remark-input"
               class="text-input"
-              placeholder="e.g. RPE 9, paused, felt strong, 3m rest"
+              placeholder="e.g. RPE 9, paused, felt strong"
               maxlength="160"
               enterkeyhint="done"
             />
@@ -613,6 +622,14 @@
           </div>
         </div>
         <div class="field-group">
+          <span class="field-label">Rest Time <span class="optional-tag">optional</span></span>
+          <div class="option-pills rest-pills" id="edit-rest-time-pills">
+            <button type="button" class="opt-pill" data-rest="1m">1 min</button>
+            <button type="button" class="opt-pill" data-rest="1m 30s">1 min 30s</button>
+            <button type="button" class="opt-pill" data-rest="2m">2 min</button>
+          </div>
+        </div>
+        <div class="field-group">
           <label for="edit-remark" class="field-label">Remark</label>
           <input type="text" id="edit-remark" class="text-input" maxlength="160" placeholder="Optional remark" />
         </div>
@@ -679,7 +696,7 @@
         <div class="setting-row">
           <div>
             <div class="setting-label">App Updates</div>
-            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.6</span></div>
+            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.7</span></div>
           </div>
           <button type="button" id="check-update-btn" class="secondary-btn">Check Now</button>
         </div>
@@ -725,7 +742,7 @@
           <button type="button" id="clear-all-btn" class="danger-btn small">Clear</button>
         </div>
       </div>
-      <p class="storage-note">IronLog <span id="settings-version-text">v2.6</span> · Stored privately on your iPhone, 100% offline.</p>
+      <p class="storage-note">IronLog <span id="settings-version-text">v2.7</span> · Stored privately on your iPhone, 100% offline.</p>
     </div>
   </div>
 
@@ -741,6 +758,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=2.6"></script>
+  <script src="app.js?v=2.7"></script>
 </body>
 </html>
