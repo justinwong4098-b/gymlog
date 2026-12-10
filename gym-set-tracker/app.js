@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v2.7';
+  const APP_VERSION = 'v2.8';
   const STORAGE_KEY = 'ironlog_sets_v1';
   const SETTINGS_KEY = 'ironlog_settings_v1';
   const TEMPLATES_KEY = 'ironlog_templates_v1';
@@ -80,6 +80,7 @@
   const repsInput = document.getElementById('reps-input');
   const restTimePills = document.getElementById('rest-time-pills');
   const remarkInput = document.getElementById('remark-input');
+  const remarkQuickChips = document.getElementById('remark-quick-chips');
   const todaySummaryMeta = document.getElementById('today-summary-meta');
   const todayDayNamePill = document.getElementById('today-day-name-pill');
   const todayList = document.getElementById('today-list');
@@ -158,6 +159,7 @@
   const progressLiftsPanel = document.getElementById('progress-lifts-panel');
   const progressCalendarPanel = document.getElementById('progress-calendar-panel');
   const progressWorkoutSelect = document.getElementById('progress-workout-select');
+  const progressMergeBtn = document.getElementById('progress-merge-btn');
   const progressContent = document.getElementById('progress-content');
   const progressStats = document.getElementById('progress-stats');
   const progressChart = document.getElementById('progress-chart');
@@ -186,6 +188,16 @@
   const editDeleteBtn = document.getElementById('edit-delete-btn');
   const editTypeControl = document.getElementById('edit-type-control');
   const editRestTimePills = document.getElementById('edit-rest-time-pills');
+  const editRemarkQuickChips = document.getElementById('edit-remark-quick-chips');
+
+  const mergeExerciseModal = document.getElementById('merge-exercise-modal');
+  const mergeCloseBtn = document.getElementById('merge-close-btn');
+  const mergeExerciseForm = document.getElementById('merge-exercise-form');
+  const mergeFromSelect = document.getElementById('merge-from-select');
+  const mergeToInput = document.getElementById('merge-to-input');
+  const mergeTargetChips = document.getElementById('merge-target-chips');
+  const mergePreviewNote = document.getElementById('merge-preview-note');
+  const openMergeExerciseBtn = document.getElementById('open-merge-exercise-btn');
 
   const backupModal = document.getElementById('backup-modal');
   const backupOpenBtn = document.getElementById('backup-open-btn');
@@ -713,6 +725,190 @@
     editRestTimePills.querySelectorAll('.opt-pill').forEach((btn) => {
       btn.classList.toggle('selected', btn.dataset.rest === editRestTime);
     });
+  }
+
+  function syncRemarkChipHighlights(inputEl, chipsContainer) {
+    if (!inputEl || !chipsContainer) return;
+    const tokens = inputEl.value
+      .split(',')
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean);
+    chipsContainer.querySelectorAll('[data-remark-tag]').forEach((btn) => {
+      const tag = btn.dataset.remarkTag.toLowerCase();
+      btn.classList.toggle('selected', tokens.includes(tag));
+    });
+  }
+
+  function toggleRemarkTag(inputEl, chipsContainer, tag) {
+    if (!inputEl || !tag) return;
+    let tokens = inputEl.value
+      .split(',')
+      .map((t) => t.trim())
+      .filter(Boolean);
+    const lowerTag = tag.toLowerCase();
+    const existsIdx = tokens.findIndex((t) => t.toLowerCase() === lowerTag);
+
+    if (existsIdx !== -1) {
+      tokens.splice(existsIdx, 1);
+    } else {
+      // If picking an RPE tag, replace any existing RPE tag cleanly
+      if (/^rpe\s+\d/i.test(tag)) {
+        tokens = tokens.filter((t) => !/^rpe\s+\d/i.test(t));
+      }
+      tokens.push(tag);
+    }
+
+    inputEl.value = tokens.join(', ');
+    syncRemarkChipHighlights(inputEl, chipsContainer);
+  }
+
+  // --- Rename / Merge Exercise Tool ---
+  function getAllKnownExercisesWithCounts() {
+    const map = new Map(); // lower -> { name, setCount, tplCount }
+    for (const s of sets) {
+      const clean = normalizeWorkoutName(s.workout);
+      const key = clean.toLowerCase();
+      if (!map.has(key)) map.set(key, { name: clean, setCount: 0, tplCount: 0 });
+      map.get(key).setCount++;
+    }
+    for (const tpl of templates) {
+      for (const ex of tpl.exercises) {
+        const clean = normalizeWorkoutName(ex);
+        const key = clean.toLowerCase();
+        if (!map.has(key)) map.set(key, { name: clean, setCount: 0, tplCount: 0 });
+        map.get(key).tplCount++;
+      }
+    }
+    return Array.from(map.values()).sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: 'base' })
+    );
+  }
+
+  function renderMergeTargetSuggestions() {
+    const all = getAllKnownExercisesWithCounts();
+    const fromKey = (mergeFromSelect.value || '').toLowerCase();
+    const query = mergeToInput.value.trim().toLowerCase();
+
+    const targets = all
+      .filter((e) => e.name.toLowerCase() !== fromKey)
+      .filter((e) => !query || e.name.toLowerCase().includes(query))
+      .slice(0, 8);
+
+    mergeTargetChips.innerHTML = targets
+      .map(
+        (e) =>
+          `<button type="button" class="chip ${e.name.toLowerCase() === query ? 'selected' : ''}" data-merge-target="${escapeHtml(e.name)}">${escapeHtml(e.name)}</button>`
+      )
+      .join('');
+
+    const targetClean = normalizeWorkoutName(mergeToInput.value);
+    const fromEntry = all.find((e) => e.name.toLowerCase() === fromKey);
+    if (!fromEntry) return;
+
+    if (!targetClean || targetClean.toLowerCase() === fromKey) {
+      mergePreviewNote.textContent = `Selected "${fromEntry.name}" (${fromEntry.setCount} sets, ${fromEntry.tplCount} templates). Enter a new name or tap an existing exercise to merge into.`;
+      return;
+    }
+
+    const existingTarget = all.find((e) => e.name.toLowerCase() === targetClean.toLowerCase());
+    if (existingTarget) {
+      mergePreviewNote.textContent = `Will MERGE "${fromEntry.name}" (${fromEntry.setCount} sets) into existing "${existingTarget.name}" (${existingTarget.setCount} sets) across history & templates.`;
+    } else {
+      mergePreviewNote.textContent = `Will RENAME "${fromEntry.name}" → "${targetClean}" across ${fromEntry.setCount} sets & ${fromEntry.tplCount} templates.`;
+    }
+  }
+
+  function openMergeExerciseModal(preselectName = '') {
+    const all = getAllKnownExercisesWithCounts();
+    if (all.length === 0) {
+      showToast('No exercises to rename yet');
+      return;
+    }
+
+    backupModal.classList.add('hidden');
+    mergeFromSelect.innerHTML = all
+      .map(
+        (e) =>
+          `<option value="${escapeHtml(e.name)}">${escapeHtml(e.name)} (${e.setCount} ${e.setCount === 1 ? 'set' : 'sets'})</option>`
+      )
+      .join('');
+
+    if (preselectName) {
+      const matched = all.find((e) => e.name.toLowerCase() === preselectName.toLowerCase());
+      if (matched) mergeFromSelect.value = matched.name;
+    }
+
+    mergeToInput.value = '';
+    renderMergeTargetSuggestions();
+    mergeExerciseModal.classList.remove('hidden');
+    setTimeout(() => mergeToInput.focus(), 30);
+  }
+
+  function closeMergeExerciseModal() {
+    mergeExerciseModal.classList.add('hidden');
+  }
+
+  function handleMergeExerciseSubmit(e) {
+    e.preventDefault();
+    const fromName = normalizeWorkoutName(mergeFromSelect.value);
+    const toName = normalizeWorkoutName(mergeToInput.value);
+    if (!fromName || !toName) {
+      showToast('Enter a target exercise name');
+      return;
+    }
+    if (fromName === toName) {
+      showToast('Name is unchanged');
+      return;
+    }
+
+    const fromKey = fromName.toLowerCase();
+    let updatedSets = 0;
+    for (const s of sets) {
+      if (s.workout.toLowerCase() === fromKey) {
+        s.workout = toName;
+        updatedSets++;
+      }
+    }
+    if (updatedSets > 0) saveSets();
+
+    let updatedTemplates = 0;
+    for (const tpl of templates) {
+      const hadMatch = tpl.exercises.some((ex) => ex.toLowerCase() === fromKey);
+      if (hadMatch) {
+        tpl.exercises = extractOrderedExercises(
+          tpl.exercises.map((ex) => (ex.toLowerCase() === fromKey ? toName : ex))
+        );
+        updatedTemplates++;
+      }
+    }
+    if (updatedTemplates > 0) saveTemplates();
+
+    if (activePlan && Array.isArray(activePlan.exercises)) {
+      const hadActive = activePlan.exercises.some((ex) => ex.toLowerCase() === fromKey);
+      if (hadActive) {
+        activePlan.exercises = extractOrderedExercises(
+          activePlan.exercises.map((ex) => (ex.toLowerCase() === fromKey ? toName : ex))
+        );
+        activePlan.manualDone = activePlan.manualDone.map((k) =>
+          k === fromKey ? toName.toLowerCase() : k
+        );
+        if (activePlan.activeIndex >= activePlan.exercises.length) {
+          activePlan.activeIndex = 0;
+        }
+        saveActivePlan();
+      }
+    }
+
+    if (workoutInput.value.trim().toLowerCase() === fromKey) {
+      workoutInput.value = toName;
+    }
+
+    closeMergeExerciseModal();
+    if (activeTab === 'progress') {
+      progressWorkoutSelect.value = toName;
+    }
+    refreshActiveView();
+    showToast(`Merged ${updatedSets} sets → ${toName}`);
   }
 
   function updateClearWorkoutBtn() {
@@ -3231,6 +3427,7 @@
 
     // Keep workout, weight, and reps populated for fast consecutive set logging; clear remark
     remarkInput.value = '';
+    syncRemarkChipHighlights(remarkInput, remarkQuickChips);
     updateHeader();
     renderLogView();
 
@@ -3250,6 +3447,7 @@
     editUnitLabel.textContent = item.unit || settings.unit;
     setEditFormType(item.setType || 'normal');
     setEditRestTime(item.restTime || '');
+    syncRemarkChipHighlights(editRemarkInput, editRemarkQuickChips);
 
     editModal.classList.remove('hidden');
   }
@@ -3504,6 +3702,28 @@
       });
     }
 
+    // Quick Remark Tag chips (Log form & Edit modal)
+    if (remarkQuickChips) {
+      remarkQuickChips.addEventListener('click', (e) => {
+        const chip = e.target.closest('[data-remark-tag]');
+        if (!chip) return;
+        toggleRemarkTag(remarkInput, remarkQuickChips, chip.dataset.remarkTag);
+      });
+    }
+    remarkInput.addEventListener('input', () =>
+      syncRemarkChipHighlights(remarkInput, remarkQuickChips)
+    );
+    if (editRemarkQuickChips) {
+      editRemarkQuickChips.addEventListener('click', (e) => {
+        const chip = e.target.closest('[data-remark-tag]');
+        if (!chip) return;
+        toggleRemarkTag(editRemarkInput, editRemarkQuickChips, chip.dataset.remarkTag);
+      });
+    }
+    editRemarkInput.addEventListener('input', () =>
+      syncRemarkChipHighlights(editRemarkInput, editRemarkQuickChips)
+    );
+
     // Stepper buttons
     document.querySelectorAll('.step-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -3543,6 +3763,7 @@
       repsInput.value = '';
       remarkInput.value = '';
       setFormRestTime('');
+      syncRemarkChipHighlights(remarkInput, remarkQuickChips);
       updateClearWorkoutBtn();
       renderWorkoutSuggestions();
       renderActivePlan();
@@ -3783,6 +4004,41 @@
     });
 
     progressWorkoutSelect.addEventListener('change', renderProgressView);
+    if (progressMergeBtn) {
+      progressMergeBtn.addEventListener('click', () =>
+        openMergeExerciseModal(progressWorkoutSelect.value)
+      );
+    }
+
+    // Rename / Merge Exercise Modal
+    if (openMergeExerciseBtn) {
+      openMergeExerciseBtn.addEventListener('click', () => openMergeExerciseModal());
+    }
+    if (mergeCloseBtn) {
+      mergeCloseBtn.addEventListener('click', closeMergeExerciseModal);
+    }
+    if (mergeExerciseModal) {
+      mergeExerciseModal.addEventListener('click', (e) => {
+        if (e.target === mergeExerciseModal) closeMergeExerciseModal();
+      });
+    }
+    if (mergeFromSelect) {
+      mergeFromSelect.addEventListener('change', renderMergeTargetSuggestions);
+    }
+    if (mergeToInput) {
+      mergeToInput.addEventListener('input', renderMergeTargetSuggestions);
+    }
+    if (mergeTargetChips) {
+      mergeTargetChips.addEventListener('click', (e) => {
+        const chip = e.target.closest('[data-merge-target]');
+        if (!chip) return;
+        mergeToInput.value = chip.dataset.mergeTarget;
+        renderMergeTargetSuggestions();
+      });
+    }
+    if (mergeExerciseForm) {
+      mergeExerciseForm.addEventListener('submit', handleMergeExerciseSubmit);
+    }
 
     // Review / Check-in events
     reviewScopeControl.addEventListener('click', (e) => {

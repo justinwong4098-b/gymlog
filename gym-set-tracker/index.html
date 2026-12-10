@@ -15,7 +15,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=2.7" />
+  <link rel="stylesheet" href="styles.css?v=2.8" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -24,7 +24,7 @@
       <div class="header-left">
         <div class="title-row">
           <h1 class="app-title" id="header-title">Today</h1>
-          <span class="version-badge" id="app-version-badge">v2.7</span>
+          <span class="version-badge" id="app-version-badge">v2.8</span>
         </div>
         <p class="app-subtitle" id="header-subtitle"></p>
       </div>
@@ -169,6 +169,16 @@
               maxlength="160"
               enterkeyhint="done"
             />
+            <div id="remark-quick-chips" class="chip-row" aria-label="Quick remark tags">
+              <button type="button" class="chip" data-remark-tag="RPE 7">RPE 7</button>
+              <button type="button" class="chip" data-remark-tag="RPE 8">RPE 8</button>
+              <button type="button" class="chip" data-remark-tag="RPE 9">RPE 9</button>
+              <button type="button" class="chip" data-remark-tag="RPE 10">RPE 10</button>
+              <button type="button" class="chip" data-remark-tag="Paused">Paused</button>
+              <button type="button" class="chip" data-remark-tag="Drop Set">Drop Set</button>
+              <button type="button" class="chip" data-remark-tag="Partial">Partial</button>
+              <button type="button" class="chip" data-remark-tag="Assisted">Assisted</button>
+            </div>
           </div>
 
           <button type="submit" class="primary-btn" id="submit-set-btn">
@@ -485,7 +495,10 @@
         <!-- Sub-view A: Exercise Lifts Progression -->
         <div id="progress-lifts-panel">
           <div class="card">
-            <label for="progress-workout-select" class="field-label">Select Workout</label>
+            <div class="field-label-row" style="margin-bottom: 7px;">
+              <label for="progress-workout-select" class="field-label">Select Workout</label>
+              <button type="button" id="progress-merge-btn" class="text-btn">Rename / Merge</button>
+            </div>
             <select id="progress-workout-select" class="select-input"></select>
           </div>
 
@@ -632,6 +645,16 @@
         <div class="field-group">
           <label for="edit-remark" class="field-label">Remark</label>
           <input type="text" id="edit-remark" class="text-input" maxlength="160" placeholder="Optional remark" />
+          <div id="edit-remark-quick-chips" class="chip-row" aria-label="Quick remark tags">
+            <button type="button" class="chip" data-remark-tag="RPE 7">RPE 7</button>
+            <button type="button" class="chip" data-remark-tag="RPE 8">RPE 8</button>
+            <button type="button" class="chip" data-remark-tag="RPE 9">RPE 9</button>
+            <button type="button" class="chip" data-remark-tag="RPE 10">RPE 10</button>
+            <button type="button" class="chip" data-remark-tag="Paused">Paused</button>
+            <button type="button" class="chip" data-remark-tag="Drop Set">Drop Set</button>
+            <button type="button" class="chip" data-remark-tag="Partial">Partial</button>
+            <button type="button" class="chip" data-remark-tag="Assisted">Assisted</button>
+          </div>
         </div>
         <div class="modal-actions">
           <button type="button" id="edit-delete-btn" class="danger-btn">Delete</button>
@@ -685,6 +708,29 @@
     </div>
   </div>
 
+  <!-- Rename / Merge Exercise Modal -->
+  <div id="merge-exercise-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="merge-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="merge-modal-title" class="modal-title">Rename / Merge Exercise</h2>
+        <button type="button" class="icon-btn" id="merge-close-btn" aria-label="Close">✕</button>
+      </div>
+      <form id="merge-exercise-form" autocomplete="off">
+        <div class="field-group">
+          <label for="merge-from-select" class="field-label">Exercise to Rename / Fix</label>
+          <select id="merge-from-select" class="select-input"></select>
+        </div>
+        <div class="field-group">
+          <label for="merge-to-input" class="field-label">New / Target Name</label>
+          <input type="text" id="merge-to-input" class="text-input" placeholder="e.g. Dumbbell Push" required maxlength="80" />
+          <div id="merge-target-chips" class="chip-row" aria-label="Merge into existing exercise"></div>
+        </div>
+        <p class="template-preview-note" id="merge-preview-note">Updates all matching history logs, templates, and active routine.</p>
+        <button type="submit" class="primary-btn">Rename / Merge</button>
+      </form>
+    </div>
+  </div>
+
   <!-- Settings & Backup Modal -->
   <div id="backup-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="backup-modal-title">
     <div class="modal-sheet">
@@ -696,7 +742,7 @@
         <div class="setting-row">
           <div>
             <div class="setting-label">App Updates</div>
-            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.7</span></div>
+            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.8</span></div>
           </div>
           <button type="button" id="check-update-btn" class="secondary-btn">Check Now</button>
         </div>
@@ -706,6 +752,13 @@
             <div class="setting-desc">Applies to new sets & step buttons</div>
           </div>
           <button type="button" id="modal-unit-btn" class="pill-btn">kg</button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">Rename / Merge Exercise</div>
+            <div class="setting-desc">Fix typos &amp; combine history charts</div>
+          </div>
+          <button type="button" id="open-merge-exercise-btn" class="secondary-btn">Manage</button>
         </div>
         <div class="setting-row">
           <div>
@@ -742,7 +795,7 @@
           <button type="button" id="clear-all-btn" class="danger-btn small">Clear</button>
         </div>
       </div>
-      <p class="storage-note">IronLog <span id="settings-version-text">v2.7</span> · Stored privately on your iPhone, 100% offline.</p>
+      <p class="storage-note">IronLog <span id="settings-version-text">v2.8</span> · Stored privately on your iPhone, 100% offline.</p>
     </div>
   </div>
 
@@ -758,6 +811,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=2.7"></script>
+  <script src="app.js?v=2.8"></script>
 </body>
 </html>
