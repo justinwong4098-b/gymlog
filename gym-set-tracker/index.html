@@ -15,7 +15,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=2.10" />
+  <link rel="stylesheet" href="styles.css?v=2.11" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -24,7 +24,7 @@
       <div class="header-left">
         <div class="title-row">
           <h1 class="app-title" id="header-title">Today</h1>
-          <span class="version-badge" id="app-version-badge">v2.10</span>
+          <span class="version-badge" id="app-version-badge">v2.11</span>
         </div>
         <p class="app-subtitle" id="header-subtitle"></p>
       </div>
@@ -461,9 +461,10 @@
       <!-- TAB 5: PROGRESS -->
       <section id="view-progress" class="view" aria-label="Workout Progress">
         <div class="card progress-mode-card">
-          <div class="segmented-control two-seg" id="progress-mode-control" role="radiogroup" aria-label="Progress view">
+          <div class="segmented-control three-seg" id="progress-mode-control" role="radiogroup" aria-label="Progress view">
             <button type="button" class="seg-btn active" data-pmode="lifts" role="radio" aria-checked="true">Lifts</button>
-            <button type="button" class="seg-btn" data-pmode="calendar" role="radio" aria-checked="false">Calendar &amp; Weight</button>
+            <button type="button" class="seg-btn" data-pmode="bodyweight" role="radio" aria-checked="false">Body Weight</button>
+            <button type="button" class="seg-btn" data-pmode="calendar" role="radio" aria-checked="false">Calendar</button>
           </div>
         </div>
 
@@ -497,7 +498,59 @@
           </div>
         </div>
 
-        <!-- Sub-view B: Monthly Training Calendar & Morning Weight Trend -->
+        <!-- Sub-view B: Dedicated Body Weight Progress -->
+        <div id="progress-bw-panel" class="hidden">
+          <form id="bw-log-form" class="card bw-log-card" autocomplete="off">
+            <div class="field-label-row">
+              <span class="field-label">Log Morning Fasted Weight</span>
+              <button type="button" id="bw-target-btn" class="text-btn">Set Target</button>
+            </div>
+            <div class="bw-log-row">
+              <input type="date" id="bw-log-date" class="text-input bw-date-input" required />
+              <input
+                type="number"
+                id="bw-log-input"
+                class="text-input bw-num-input"
+                inputmode="decimal"
+                step="0.1"
+                min="0"
+                placeholder="kg"
+                required
+              />
+              <button type="submit" class="primary-btn bw-save-btn">Save</button>
+            </div>
+          </form>
+
+          <div class="weekly-stats-grid bw-four-stats" id="bw-stats-grid"></div>
+
+          <div class="card chart-card">
+            <div class="chart-header">
+              <div>
+                <h3 class="chart-title">Body Weight Trend</h3>
+                <span class="section-meta" id="bw-trend-meta"></span>
+              </div>
+              <div class="bw-range-pills" id="bw-range-pills">
+                <button type="button" class="bw-range-btn" data-range="14">14D</button>
+                <button type="button" class="bw-range-btn active" data-range="30">30D</button>
+                <button type="button" class="bw-range-btn" data-range="all">All</button>
+              </div>
+            </div>
+            <div class="bw-legend-row">
+              <span class="legend-item"><i class="seg-dot dot-backoff"></i>Daily</span>
+              <span class="legend-item"><i class="seg-dot dot-normal"></i>7D Avg</span>
+              <span class="legend-item hidden" id="bw-target-legend"><i class="seg-dot dot-top"></i>Target</span>
+            </div>
+            <div id="bw-trend-chart" class="chart-container"></div>
+          </div>
+
+          <div class="section-header">
+            <h2 class="section-title">Weigh-In History</h2>
+            <span class="section-meta" id="bw-history-meta"></span>
+          </div>
+          <div id="bw-history-list" class="workout-card bw-history-card"></div>
+        </div>
+
+        <!-- Sub-view C: Monthly Training Calendar -->
         <div id="progress-calendar-panel" class="hidden">
           <div class="card calendar-card">
             <div class="cal-header">
@@ -516,21 +569,6 @@
           </div>
 
           <div id="cal-day-detail" class="card cal-day-detail hidden"></div>
-
-          <div class="section-header">
-            <h2 class="section-title">Morning Fasted Weight</h2>
-            <span class="section-meta" id="bw-trend-meta"></span>
-          </div>
-          <div class="stats-grid" id="bw-stats-grid"></div>
-          <div class="card chart-card">
-            <div class="chart-header">
-              <h3 class="chart-title">Weight Trend</h3>
-              <span class="chart-legend">
-                <span class="legend-item"><i class="seg-dot dot-backoff"></i>Fasted BW</span>
-              </span>
-            </div>
-            <div id="bw-trend-chart" class="chart-container"></div>
-          </div>
         </div>
       </section>
     </main>
@@ -773,7 +811,7 @@
         <div class="setting-row">
           <div>
             <div class="setting-label">App Updates</div>
-            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.10</span></div>
+            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.11</span></div>
           </div>
           <button type="button" id="check-update-btn" class="secondary-btn">Check Now</button>
         </div>
@@ -826,7 +864,7 @@
           <button type="button" id="clear-all-btn" class="danger-btn small">Clear</button>
         </div>
       </div>
-      <p class="storage-note">IronLog <span id="settings-version-text">v2.10</span> · Stored privately on your iPhone, 100% offline.</p>
+      <p class="storage-note">IronLog <span id="settings-version-text">v2.11</span> · Stored privately on your iPhone, 100% offline.</p>
     </div>
   </div>
 
@@ -842,6 +880,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=2.10"></script>
+  <script src="app.js?v=2.11"></script>
 </body>
 </html>

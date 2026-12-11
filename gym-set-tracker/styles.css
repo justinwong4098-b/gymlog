@@ -2152,6 +2152,157 @@ body {
   padding: 6px;
 }
 
+.segmented-control.three-seg {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.segmented-control.three-seg .seg-btn.active {
+  background: var(--text);
+  color: #000000;
+  border-color: var(--text);
+}
+
+/* Body Weight Progress Panel */
+.bw-log-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.bw-log-row {
+  display: grid;
+  grid-template-columns: 1.35fr 0.9fr auto;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.bw-date-input {
+  padding: 10px 8px;
+  font-size: 14px;
+  color-scheme: dark;
+}
+
+.bw-num-input {
+  padding: 10px 8px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.bw-save-btn {
+  width: auto;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+
+.bw-four-stats {
+  margin-bottom: 14px;
+}
+
+.bw-range-pills {
+  display: inline-flex;
+  gap: 4px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px;
+}
+
+.bw-range-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.bw-range-btn.active {
+  background: var(--text);
+  color: #000000;
+}
+
+.bw-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-bottom: 6px;
+}
+
+.bw-history-card {
+  overflow: hidden;
+}
+
+.bw-history-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  cursor: pointer;
+}
+
+.bw-history-row:last-child {
+  border-bottom: none;
+}
+
+.bw-history-row:active {
+  background: var(--surface-elevated);
+}
+
+.bw-history-left {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bw-history-date {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.bw-history-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.bw-history-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bw-history-val {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.bw-delta-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+}
+
+.bw-delta-pill.down {
+  color: #4ade80;
+  background: rgba(74, 222, 128, 0.12);
+}
+
+.bw-delta-pill.up {
+  color: var(--top-color);
+  background: var(--top-bg);
+}
+
 /* Update / Reboot Overlay */
 .update-overlay {
   position: fixed;

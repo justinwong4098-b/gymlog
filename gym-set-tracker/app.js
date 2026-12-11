@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v2.10';
+  const APP_VERSION = 'v2.11';
   const STORAGE_KEY = 'ironlog_sets_v1';
   const SETTINGS_KEY = 'ironlog_settings_v1';
   const TEMPLATES_KEY = 'ironlog_templates_v1';
@@ -48,7 +48,8 @@
   let reviewScope = 'day'; // 'day' | 'week'
   let reviewDateKey = getTodayKey();
   let reviewWeekStartKey = getMondayOfDateKey(getTodayKey());
-  let progressMode = 'lifts'; // 'lifts' | 'calendar'
+  let progressMode = 'lifts'; // 'lifts' | 'bodyweight' | 'calendar'
+  let bwChartRange = '30'; // '14' | '30' | 'all'
   let calendarYear = new Date().getFullYear();
   let calendarMonth = new Date().getMonth();
   let selectedCalendarDate = getTodayKey();
@@ -172,6 +173,7 @@
 
   const progressModeControl = document.getElementById('progress-mode-control');
   const progressLiftsPanel = document.getElementById('progress-lifts-panel');
+  const progressBwPanel = document.getElementById('progress-bw-panel');
   const progressCalendarPanel = document.getElementById('progress-calendar-panel');
   const progressWorkoutSelect = document.getElementById('progress-workout-select');
   const progressMergeBtn = document.getElementById('progress-merge-btn');
@@ -187,9 +189,17 @@
   const calGrid = document.getElementById('cal-grid');
   const calLegend = document.getElementById('cal-legend');
   const calDayDetail = document.getElementById('cal-day-detail');
+  const bwLogForm = document.getElementById('bw-log-form');
+  const bwLogDate = document.getElementById('bw-log-date');
+  const bwLogInput = document.getElementById('bw-log-input');
+  const bwTargetBtn = document.getElementById('bw-target-btn');
+  const bwRangePills = document.getElementById('bw-range-pills');
+  const bwTargetLegend = document.getElementById('bw-target-legend');
   const bwTrendMeta = document.getElementById('bw-trend-meta');
   const bwStatsGrid = document.getElementById('bw-stats-grid');
   const bwTrendChart = document.getElementById('bw-trend-chart');
+  const bwHistoryMeta = document.getElementById('bw-history-meta');
+  const bwHistoryList = document.getElementById('bw-history-list');
 
   const editModal = document.getElementById('edit-modal');
   const editForm = document.getElementById('edit-form');
@@ -247,16 +257,20 @@
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
       const parsed = raw ? JSON.parse(raw) : {};
+      const tw = parsed.targetWeight;
       return {
         unit: parsed.unit === 'lb' ? 'lb' : 'kg',
         goal: typeof parsed.goal === 'string' && parsed.goal ? parsed.goal : 'Hypertrophy',
         promptLang: parsed.promptLang === 'en' ? 'en' : 'zh',
         singleDayNutrition: ['screenshot', 'manual', 'none'].includes(parsed.singleDayNutrition)
           ? parsed.singleDayNutrition
-          : 'screenshot'
+          : 'screenshot',
+        targetWeight: tw !== null && tw !== undefined && tw !== '' && Number.isFinite(Number(tw)) && Number(tw) > 0
+          ? Number(tw)
+          : null
       };
     } catch {
-      return { unit: 'kg', goal: 'Hypertrophy', promptLang: 'zh', singleDayNutrition: 'screenshot' };
+      return { unit: 'kg', goal: 'Hypertrophy', promptLang: 'zh', singleDayNutrition: 'screenshot', targetWeight: null };
     }
   }
 
@@ -2825,12 +2839,21 @@
       });
     }
 
+    const isLifts = progressMode === 'lifts';
+    const isBw = progressMode === 'bodyweight';
     const isCalendar = progressMode === 'calendar';
-    if (progressLiftsPanel) progressLiftsPanel.classList.toggle('hidden', isCalendar);
+
+    if (progressLiftsPanel) progressLiftsPanel.classList.toggle('hidden', !isLifts);
+    if (progressBwPanel) progressBwPanel.classList.toggle('hidden', !isBw);
     if (progressCalendarPanel) progressCalendarPanel.classList.toggle('hidden', !isCalendar);
 
+    if (isBw) {
+      renderBodyweightProgressView();
+      return;
+    }
+
     if (isCalendar) {
-      renderCalendarAndWeight();
+      renderTrainingCalendar();
       return;
     }
 
@@ -3229,11 +3252,36 @@
     calDayDetail.classList.remove('hidden');
   }
 
-  function renderBodyweightTrend() {
+  function renderBodyweightProgressView() {
+    if (bwLogDate && !bwLogDate.value) {
+      bwLogDate.value = getTodayKey();
+    }
+    if (bwLogInput) {
+      bwLogInput.placeholder = settings.unit;
+    }
+    if (bwTargetBtn) {
+      bwTargetBtn.textContent =
+        settings.targetWeight !== null
+          ? `Target: ${formatWeight(settings.targetWeight)} ${settings.unit}`
+          : 'Set Target';
+    }
+    if (bwRangePills) {
+      bwRangePills.querySelectorAll('.bw-range-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.range === bwChartRange);
+      });
+    }
+
     const entries = Object.keys(checkins)
       .map((dk) => {
         const ci = checkins[dk];
-        if (!ci || ci.bodyweight === null || ci.bodyweight === '' || !Number.isFinite(Number(ci.bodyweight))) {
+        if (
+          !ci ||
+          ci.bodyweight === null ||
+          ci.bodyweight === undefined ||
+          ci.bodyweight === '' ||
+          !Number.isFinite(Number(ci.bodyweight)) ||
+          Number(ci.bodyweight) <= 0
+        ) {
           return null;
         }
         return {
@@ -3248,8 +3296,12 @@
     if (entries.length === 0) {
       bwTrendMeta.textContent = '0 weigh-ins';
       bwStatsGrid.innerHTML = '';
+      if (bwTargetLegend) bwTargetLegend.classList.add('hidden');
       bwTrendChart.innerHTML =
-        '<span class="empty-desc">Log your fasted morning weight in the Review tab to see your trend here.</span>';
+        '<span class="empty-desc">Log your fasted morning weight above to track your progress.</span>';
+      bwHistoryMeta.textContent = '0 entries';
+      bwHistoryList.innerHTML =
+        '<div class="empty-state" style="border:none"><div class="empty-desc">No weigh-ins recorded yet.</div></div>';
       return;
     }
 
@@ -3258,7 +3310,6 @@
     const latest = sameUnit[sameUnit.length - 1];
     const todayKey = getTodayKey();
     const sevenDaysAgo = shiftDateKey(todayKey, -6);
-    const thirtyDaysAgo = shiftDateKey(todayKey, -29);
 
     const last7 = sameUnit.filter((e) => e.date >= sevenDaysAgo);
     const avg7 =
@@ -3266,32 +3317,66 @@
         ? Math.round((last7.reduce((sum, e) => sum + e.weight, 0) / last7.length) * 10) / 10
         : null;
 
-    const last30 = sameUnit.filter((e) => e.date >= thirtyDaysAgo);
-    const delta30 =
-      last30.length >= 2
-        ? Math.round((last30[last30.length - 1].weight - last30[0].weight) * 10) / 10
-        : null;
+    // Filter points for selected chart timeframe
+    let points = sameUnit;
+    if (bwChartRange === '14') {
+      const cutoff = shiftDateKey(todayKey, -13);
+      points = sameUnit.filter((e) => e.date >= cutoff);
+      if (points.length === 0) points = sameUnit.slice(-14);
+    } else if (bwChartRange === '30') {
+      const cutoff = shiftDateKey(todayKey, -29);
+      points = sameUnit.filter((e) => e.date >= cutoff);
+      if (points.length === 0) points = sameUnit.slice(-30);
+    }
 
-    bwTrendMeta.textContent = `${sameUnit.length} ${sameUnit.length === 1 ? 'weigh-in' : 'weigh-ins'}`;
+    const rangeDelta =
+      points.length >= 2
+        ? Math.round((points[points.length - 1].weight - points[0].weight) * 10) / 10
+        : null;
+    const lowest = Math.min(...sameUnit.map((e) => e.weight));
+    const target = settings.targetWeight;
+    const toGoal =
+      target !== null ? Math.round((latest.weight - target) * 10) / 10 : null;
+
+    bwTrendMeta.textContent = `${points.length} ${points.length === 1 ? 'weigh-in' : 'weigh-ins'} shown`;
+
+    const fourthLabel = target !== null ? 'To Target' : 'Lowest';
+    const fourthVal =
+      target !== null
+        ? toGoal === 0
+          ? 'Hit!'
+          : `${toGoal > 0 ? '-' : '+'}${formatWeight(Math.abs(toGoal))}`
+        : formatWeight(lowest);
 
     bwStatsGrid.innerHTML = `
-      <div class="stat-card">
-        <div class="stat-value">${formatWeight(latest.weight)}<small> ${escapeHtml(primaryUnit)}</small></div>
-        <div class="stat-label">Latest</div>
+      <div class="weekly-stat-box">
+        <div class="weekly-stat-val">${formatWeight(latest.weight)}</div>
+        <div class="weekly-stat-lbl">Latest ${escapeHtml(primaryUnit)}</div>
       </div>
-      <div class="stat-card">
-        <div class="stat-value">${avg7 !== null ? `${formatWeight(avg7)}<small> ${escapeHtml(primaryUnit)}</small>` : '—'}</div>
-        <div class="stat-label">7-Day Avg</div>
+      <div class="weekly-stat-box">
+        <div class="weekly-stat-val">${avg7 !== null ? formatWeight(avg7) : '—'}</div>
+        <div class="weekly-stat-lbl">7D Avg</div>
       </div>
-      <div class="stat-card">
-        <div class="stat-value">${delta30 !== null ? `${delta30 > 0 ? '+' : ''}${formatWeight(delta30)}<small> ${escapeHtml(primaryUnit)}</small>` : '—'}</div>
-        <div class="stat-label">30-Day Δ</div>
+      <div class="weekly-stat-box">
+        <div class="weekly-stat-val">${rangeDelta !== null ? `${rangeDelta > 0 ? '+' : ''}${formatWeight(rangeDelta)}` : '—'}</div>
+        <div class="weekly-stat-lbl">${bwChartRange === 'all' ? 'Total Δ' : `${bwChartRange}D Δ`}</div>
+      </div>
+      <div class="weekly-stat-box">
+        <div class="weekly-stat-val">${fourthVal}</div>
+        <div class="weekly-stat-lbl">${fourthLabel}</div>
       </div>
     `;
 
-    const points = sameUnit.slice(-30);
+    // Compute 7-day rolling average for each plotted point
+    const movingAvgs = points.map((p) => {
+      const winStart = shiftDateKey(p.date, -6);
+      const win = sameUnit.filter((e) => e.date >= winStart && e.date <= p.date);
+      const avg = win.reduce((s, e) => s + e.weight, 0) / win.length;
+      return Math.round(avg * 10) / 10;
+    });
+
     const width = 340;
-    const height = 165;
+    const height = 180;
     const padL = 44;
     const padR = 16;
     const padT = 18;
@@ -3299,25 +3384,40 @@
     const plotW = width - padL - padR;
     const plotH = height - padT - padB;
 
-    const weights = points.map((p) => p.weight);
-    let minW = Math.min(...weights);
-    let maxW = Math.max(...weights);
+    const allY = [...points.map((p) => p.weight), ...movingAvgs];
+    const showTargetLine =
+      target !== null &&
+      Math.abs(target - latest.weight) <= Math.max(15, (Math.max(...allY) - Math.min(...allY)) * 2.5);
+    if (showTargetLine) allY.push(target);
+    if (bwTargetLegend) bwTargetLegend.classList.toggle('hidden', !showTargetLine);
+
+    let minW = Math.min(...allY);
+    let maxW = Math.max(...allY);
     if (minW === maxW) {
       minW = Math.max(0, minW - 1);
       maxW = maxW + 1;
     } else {
       const span = maxW - minW;
-      minW = Math.max(0, minW - span * 0.2);
-      maxW = maxW + span * 0.2;
+      minW = Math.max(0, minW - span * 0.16);
+      maxW = maxW + span * 0.16;
     }
 
     const getX = (i) =>
       points.length === 1 ? padL + plotW / 2 : padL + (i / (points.length - 1)) * plotW;
     const getY = (w) => padT + plotH - ((w - minW) / (maxW - minW)) * plotH;
 
-    const coords = points.map((p, i) => ({ ...p, x: getX(i), y: getY(p.weight) }));
+    const coords = points.map((p, i) => ({
+      ...p,
+      x: getX(i),
+      y: getY(p.weight),
+      avgY: getY(movingAvgs[i])
+    }));
+
     const linePath = coords
       .map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
+      .join(' ');
+    const avgPath = coords
+      .map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.avgY.toFixed(1)}`)
       .join(' ');
     const areaPath =
       coords.length > 1
@@ -3335,6 +3435,10 @@
       })
       .join('');
 
+    const targetLineSvg = showTargetLine
+      ? `<line x1="${padL}" y1="${getY(target).toFixed(1)}" x2="${width - padR}" y2="${getY(target).toFixed(1)}" stroke="#f59e0b" stroke-width="1.3" stroke-dasharray="4 4" opacity="0.85" />`
+      : '';
+
     const labelStep = Math.max(1, Math.ceil(coords.length / 5));
     const xLabels = coords
       .filter((_, i) => i % labelStep === 0 || i === coords.length - 1)
@@ -3347,7 +3451,7 @@
     const dots = coords
       .map(
         (c) => `
-          <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="4" fill="#38bdf8" stroke="#000000" stroke-width="2">
+          <circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3.8" fill="#38bdf8" stroke="#000000" stroke-width="1.8">
             <title>${c.date}: ${formatWeight(c.weight)} ${escapeHtml(primaryUnit)}</title>
           </circle>
         `
@@ -3355,7 +3459,7 @@
       .join('');
 
     bwTrendChart.innerHTML = `
-      <svg viewBox="0 0 ${width} ${height}" width="100%" height="${height}" role="img" aria-label="Morning fasted weight trend chart">
+      <svg viewBox="0 0 ${width} ${height}" width="100%" height="${height}" role="img" aria-label="Body weight progress chart">
         <defs>
           <linearGradient id="bwAreaGrad" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.24" />
@@ -3363,12 +3467,45 @@
           </linearGradient>
         </defs>
         ${gridLines}
+        ${targetLineSvg}
         ${areaPath ? `<path d="${areaPath}" fill="url(#bwAreaGrad)" />` : ''}
         ${coords.length > 1 ? `<path d="${linePath}" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />` : ''}
+        ${coords.length > 1 ? `<path d="${avgPath}" fill="none" stroke="#e4e4e7" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.85" />` : ''}
         ${dots}
         ${xLabels}
       </svg>
     `;
+
+    // Render Weigh-in History List (newest first)
+    bwHistoryMeta.textContent = `${sameUnit.length} ${sameUnit.length === 1 ? 'entry' : 'entries'}`;
+    const desc = [...sameUnit].reverse();
+    bwHistoryList.innerHTML = desc
+      .map((entry, idx) => {
+        const prev = desc[idx + 1];
+        let deltaHtml = '';
+        if (prev) {
+          const d = Math.round((entry.weight - prev.weight) * 10) / 10;
+          if (d !== 0) {
+            const cls = d < 0 ? 'down' : 'up';
+            deltaHtml = `<span class="bw-delta-pill ${cls}">${d > 0 ? '+' : ''}${formatWeight(d)}</span>`;
+          }
+        }
+        const routine = (dayNames[entry.date] || '').trim();
+        return `
+          <div class="bw-history-row" data-bw-edit-date="${entry.date}" data-bw-edit-val="${formatWeight(entry.weight)}">
+            <div class="bw-history-left">
+              <span class="bw-history-date">${escapeHtml(formatDisplayDate(entry.date))}</span>
+              <span class="bw-history-sub">${entry.date}${routine ? ` · ${escapeHtml(routine)}` : ''}</span>
+            </div>
+            <div class="bw-history-right">
+              ${deltaHtml}
+              <span class="bw-history-val">${formatWeight(entry.weight)} ${escapeHtml(entry.unit)}</span>
+              <button type="button" class="tpl-ctrl-btn danger" data-bw-delete-date="${entry.date}" aria-label="Delete weigh-in">✕</button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
   }
 
   // --- CRUD Actions ---
@@ -3574,6 +3711,14 @@
         }
         if (['screenshot', 'manual', 'none'].includes(parsed.settings.singleDayNutrition)) {
           settings.singleDayNutrition = parsed.settings.singleDayNutrition;
+        }
+        if (
+          parsed.settings.targetWeight !== null &&
+          parsed.settings.targetWeight !== undefined &&
+          Number.isFinite(Number(parsed.settings.targetWeight)) &&
+          Number(parsed.settings.targetWeight) > 0
+        ) {
+          settings.targetWeight = Number(parsed.settings.targetWeight);
         }
         saveSettings();
         applyUnitUI();
@@ -4343,13 +4488,95 @@
       renderHistoryView();
     });
 
-    // Progress mode, workout select & calendar controls
+    // Progress mode, workout select, body weight & calendar controls
     progressModeControl.addEventListener('click', (e) => {
       const btn = e.target.closest('.seg-btn');
       if (!btn) return;
-      progressMode = btn.dataset.pmode === 'calendar' ? 'calendar' : 'lifts';
+      const m = btn.dataset.pmode;
+      progressMode = ['lifts', 'bodyweight', 'calendar'].includes(m) ? m : 'lifts';
       renderProgressView();
     });
+
+    if (bwLogForm) {
+      bwLogForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const dk = bwLogDate.value || getTodayKey();
+        const val = parseFloat(bwLogInput.value);
+        if (!Number.isFinite(val) || val <= 0 || val > 500) {
+          showToast('Enter a valid body weight');
+          return;
+        }
+        const ci = getOrCreateCheckin(dk);
+        ci.bodyweight = Math.round(val * 10) / 10;
+        ci.bodyweightUnit = settings.unit;
+        saveCheckins();
+        bwLogInput.value = '';
+        renderBodyweightProgressView();
+        showToast(`Saved ${formatWeight(ci.bodyweight)} ${settings.unit} (${formatDisplayDate(dk)})`);
+      });
+    }
+
+    if (bwTargetBtn) {
+      bwTargetBtn.addEventListener('click', () => {
+        const cur = settings.targetWeight !== null ? String(settings.targetWeight) : '';
+        const ans = window.prompt(
+          `Target body weight (${settings.unit}) — leave blank to clear:`,
+          cur
+        );
+        if (ans === null) return;
+        const trimmed = ans.trim();
+        if (trimmed === '') {
+          settings.targetWeight = null;
+          saveSettings();
+          renderBodyweightProgressView();
+          showToast('Target weight cleared');
+          return;
+        }
+        const num = parseFloat(trimmed);
+        if (!Number.isFinite(num) || num <= 0 || num > 500) {
+          showToast('Enter a valid target weight');
+          return;
+        }
+        settings.targetWeight = Math.round(num * 10) / 10;
+        saveSettings();
+        renderBodyweightProgressView();
+        showToast(`Target set to ${formatWeight(settings.targetWeight)} ${settings.unit}`);
+      });
+    }
+
+    if (bwRangePills) {
+      bwRangePills.addEventListener('click', (e) => {
+        const btn = e.target.closest('.bw-range-btn');
+        if (!btn) return;
+        bwChartRange = btn.dataset.range;
+        renderBodyweightProgressView();
+      });
+    }
+
+    if (bwHistoryList) {
+      bwHistoryList.addEventListener('click', (e) => {
+        const delBtn = e.target.closest('[data-bw-delete-date]');
+        if (delBtn) {
+          e.stopPropagation();
+          const dk = delBtn.dataset.bwDeleteDate;
+          if (!window.confirm(`Remove morning weight for ${formatDisplayDate(dk)}?`)) return;
+          if (checkins[dk]) {
+            checkins[dk].bodyweight = null;
+            saveCheckins();
+          }
+          renderBodyweightProgressView();
+          showToast('Weigh-in removed');
+          return;
+        }
+        const row = e.target.closest('[data-bw-edit-date]');
+        if (row) {
+          bwLogDate.value = row.dataset.bwEditDate;
+          bwLogInput.value = row.dataset.bwEditVal;
+          bwLogInput.focus();
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      });
+    }
 
     calPrevMonthBtn.addEventListener('click', () => {
       calendarMonth--;
