@@ -2303,6 +2303,58 @@ body {
   background: var(--top-bg);
 }
 
+/* Standalone Quick Weigh-In Card & Reminder */
+.quick-weighin-card {
+  border-color: rgba(56, 189, 248, 0.35);
+  border-left: 4px solid var(--backoff-color);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 13px 14px;
+}
+
+.quick-bw-title {
+  color: var(--backoff-color);
+}
+
+.review-bw-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 12px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.review-bw-value {
+  margin-top: 3px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.bw-reminder-card {
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.time-input {
+  color-scheme: dark;
+  text-align: center;
+  font-weight: 700;
+  padding: 10px 8px;
+}
+
+.reminder-note {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
 /* Update / Reboot Overlay */
 .update-overlay {
   position: fixed;

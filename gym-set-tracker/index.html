@@ -15,7 +15,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=2.11" />
+  <link rel="stylesheet" href="styles.css?v=2.12" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -24,7 +24,7 @@
       <div class="header-left">
         <div class="title-row">
           <h1 class="app-title" id="header-title">Today</h1>
-          <span class="version-badge" id="app-version-badge">v2.11</span>
+          <span class="version-badge" id="app-version-badge">v2.12</span>
         </div>
         <p class="app-subtitle" id="header-subtitle"></p>
       </div>
@@ -49,6 +49,27 @@
     <main class="main-content">
       <!-- TAB 1: LOG -->
       <section id="view-log" class="view active" aria-label="Log Workout Set">
+        <!-- Standalone Daily Morning Weigh-In Quick Banner -->
+        <form id="quick-weighin-card" class="card quick-weighin-card hidden" autocomplete="off">
+          <div class="field-label-row">
+            <span class="field-label quick-bw-title">Morning Weigh-In <span class="optional-tag" id="quick-bw-ref"></span></span>
+            <button type="button" id="quick-bw-dismiss-btn" class="text-btn" aria-label="Dismiss for today">Skip today</button>
+          </div>
+          <div class="tpl-add-row">
+            <input
+              type="number"
+              id="quick-bw-input"
+              class="text-input"
+              inputmode="decimal"
+              step="0.1"
+              min="0"
+              placeholder="Fasted weight before food/drink"
+              required
+            />
+            <button type="submit" class="primary-btn bw-save-btn">Save</button>
+          </div>
+        </form>
+
         <!-- Active Template Checklist Banner -->
         <div id="active-plan-card" class="card plan-card hidden">
           <div class="plan-header">
@@ -269,23 +290,12 @@
             <button type="button" class="seg-btn" data-day-type="rest" role="radio" aria-checked="false">Rest Day</button>
           </div>
 
-          <div class="field-group">
-            <div class="field-label-row">
-              <label for="checkin-bodyweight" class="field-label">Morning Weight (<span class="dynamic-unit">kg</span>) <span class="optional-tag">fasted</span></label>
-              <span class="section-meta" id="checkin-bw-ref"></span>
+          <div class="review-bw-row">
+            <div>
+              <div class="field-label">Morning Weight <span class="optional-tag">fasted</span></div>
+              <div class="review-bw-value" id="review-bw-display">Not logged</div>
             </div>
-            <div class="tpl-add-row">
-              <input
-                type="number"
-                id="checkin-bodyweight"
-                class="text-input"
-                inputmode="decimal"
-                step="0.1"
-                min="0"
-                placeholder="Before eating or drinking"
-              />
-              <button type="button" id="paste-bw-btn" class="secondary-btn">Paste</button>
-            </div>
+            <button type="button" id="review-bw-edit-btn" class="secondary-btn small">Log / Edit</button>
           </div>
 
           <div id="checkin-training-fields" class="checkin-training-fields">
@@ -520,6 +530,26 @@
               <button type="submit" class="primary-btn bw-save-btn">Save</button>
             </div>
           </form>
+
+          <!-- Weigh-In Reminder Schedule Card -->
+          <div class="card bw-reminder-card">
+            <div class="field-label-row">
+              <span class="field-label">Weigh-In Reminder</span>
+              <span class="section-meta" id="bw-reminder-status">Mon–Fri 08:05 · Sat–Sun 11:00</span>
+            </div>
+            <div class="two-col">
+              <div class="field-group">
+                <label for="reminder-weekday-time" class="field-label">Mon – Fri</label>
+                <input type="time" id="reminder-weekday-time" class="text-input time-input" value="08:05" />
+              </div>
+              <div class="field-group">
+                <label for="reminder-weekend-time" class="field-label">Sat – Sun</label>
+                <input type="time" id="reminder-weekend-time" class="text-input time-input" value="11:00" />
+              </div>
+            </div>
+            <button type="button" id="export-reminder-ics-btn" class="secondary-btn full-width">Add to iPhone Calendar Alerts (.ics)</button>
+            <p class="reminder-note">Adds recurring iPhone lock-screen alerts for both schedules. Re-tap after changing times.</p>
+          </div>
 
           <div class="weekly-stats-grid bw-four-stats" id="bw-stats-grid"></div>
 
@@ -811,7 +841,7 @@
         <div class="setting-row">
           <div>
             <div class="setting-label">App Updates</div>
-            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.11</span></div>
+            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.12</span></div>
           </div>
           <button type="button" id="check-update-btn" class="secondary-btn">Check Now</button>
         </div>
@@ -864,7 +894,7 @@
           <button type="button" id="clear-all-btn" class="danger-btn small">Clear</button>
         </div>
       </div>
-      <p class="storage-note">IronLog <span id="settings-version-text">v2.11</span> · Stored privately on your iPhone, 100% offline.</p>
+      <p class="storage-note">IronLog <span id="settings-version-text">v2.12</span> · Stored privately on your iPhone, 100% offline.</p>
     </div>
   </div>
 
@@ -880,6 +910,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=2.11"></script>
+  <script src="app.js?v=2.12"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v2.11';
+  const APP_VERSION = 'v2.12';
   const STORAGE_KEY = 'ironlog_sets_v1';
   const SETTINGS_KEY = 'ironlog_settings_v1';
   const TEMPLATES_KEY = 'ironlog_templates_v1';
@@ -11,6 +11,7 @@
   const WEEKLY_CHECKINS_KEY = 'ironlog_weekly_checkins_v1';
   const CLOUD_CONFIG_KEY = 'ironlog_cloud_v1';
   const CLOUD_BACKUP_FILE = 'ironlog-backup.json';
+  const WEIGHIN_DISMISS_KEY = 'ironlog_weighin_dismiss_v1';
 
   const TEMPLATE_COLORS = [
     { id: 'amber',  label: 'Amber',  hex: '#f59e0b', bg: 'rgba(245, 158, 11, 0.15)', border: 'rgba(245, 158, 11, 0.45)' },
@@ -91,6 +92,10 @@
   const modalUnitBtn = document.getElementById('modal-unit-btn');
 
   const setForm = document.getElementById('set-form');
+  const quickWeighinCard = document.getElementById('quick-weighin-card');
+  const quickBwRef = document.getElementById('quick-bw-ref');
+  const quickBwInput = document.getElementById('quick-bw-input');
+  const quickBwDismissBtn = document.getElementById('quick-bw-dismiss-btn');
   const workoutInput = document.getElementById('workout-input');
   const clearWorkoutBtn = document.getElementById('clear-workout-btn');
   const workoutSuggestions = document.getElementById('workout-suggestions');
@@ -135,14 +140,13 @@
   const reviewCheckinCard = document.getElementById('review-checkin-card');
   const checkinDayTypeControl = document.getElementById('checkin-day-type-control');
   const checkinTrainingFields = document.getElementById('checkin-training-fields');
+  const reviewBwDisplay = document.getElementById('review-bw-display');
+  const reviewBwEditBtn = document.getElementById('review-bw-edit-btn');
   const reviewWeeklyCard = document.getElementById('review-weekly-card');
   const weeklyMfpCsvInput = document.getElementById('weekly-mfp-csv-input');
   const weeklyStatsGrid = document.getElementById('weekly-stats-grid');
   const weeklyDaysList = document.getElementById('weekly-days-list');
   const weeklySundayNoteInput = document.getElementById('weekly-sunday-note');
-  const checkinBodyweightInput = document.getElementById('checkin-bodyweight');
-  const pasteBwBtn = document.getElementById('paste-bw-btn');
-  const checkinBwRef = document.getElementById('checkin-bw-ref');
   const settingsMfpCsvInput = document.getElementById('settings-mfp-csv-input');
   const checkinJointsPills = document.getElementById('checkin-joints-pills');
   const checkinNoteInput = document.getElementById('checkin-note');
@@ -193,6 +197,10 @@
   const bwLogDate = document.getElementById('bw-log-date');
   const bwLogInput = document.getElementById('bw-log-input');
   const bwTargetBtn = document.getElementById('bw-target-btn');
+  const bwReminderStatus = document.getElementById('bw-reminder-status');
+  const reminderWeekdayTime = document.getElementById('reminder-weekday-time');
+  const reminderWeekendTime = document.getElementById('reminder-weekend-time');
+  const exportReminderIcsBtn = document.getElementById('export-reminder-ics-btn');
   const bwRangePills = document.getElementById('bw-range-pills');
   const bwTargetLegend = document.getElementById('bw-target-legend');
   const bwTrendMeta = document.getElementById('bw-trend-meta');
@@ -258,6 +266,8 @@
       const raw = localStorage.getItem(SETTINGS_KEY);
       const parsed = raw ? JSON.parse(raw) : {};
       const tw = parsed.targetWeight;
+      const validTime = (t, fallback) =>
+        typeof t === 'string' && /^\d{2}:\d{2}$/.test(t) ? t : fallback;
       return {
         unit: parsed.unit === 'lb' ? 'lb' : 'kg',
         goal: typeof parsed.goal === 'string' && parsed.goal ? parsed.goal : 'Hypertrophy',
@@ -267,10 +277,20 @@
           : 'screenshot',
         targetWeight: tw !== null && tw !== undefined && tw !== '' && Number.isFinite(Number(tw)) && Number(tw) > 0
           ? Number(tw)
-          : null
+          : null,
+        reminderWeekday: validTime(parsed.reminderWeekday, '08:05'),
+        reminderWeekend: validTime(parsed.reminderWeekend, '11:00')
       };
     } catch {
-      return { unit: 'kg', goal: 'Hypertrophy', promptLang: 'zh', singleDayNutrition: 'screenshot', targetWeight: null };
+      return {
+        unit: 'kg',
+        goal: 'Hypertrophy',
+        promptLang: 'zh',
+        singleDayNutrition: 'screenshot',
+        targetWeight: null,
+        reminderWeekday: '08:05',
+        reminderWeekend: '11:00'
+      };
     }
   }
 
@@ -1557,8 +1577,136 @@
     );
   }
 
+  // --- Standalone Quick Weigh-In Card & iPhone Calendar Reminder (.ics) ---
+  function renderQuickWeighinCard() {
+    if (!quickWeighinCard) return;
+    const todayKey = getTodayKey();
+    const todayCi = checkins[todayKey];
+    const hasTodayBw =
+      todayCi &&
+      todayCi.bodyweight !== null &&
+      todayCi.bodyweight !== undefined &&
+      todayCi.bodyweight !== '' &&
+      Number.isFinite(Number(todayCi.bodyweight)) &&
+      Number(todayCi.bodyweight) > 0;
+
+    const dismissedDate = localStorage.getItem(WEIGHIN_DISMISS_KEY);
+    if (hasTodayBw || dismissedDate === todayKey) {
+      quickWeighinCard.classList.add('hidden');
+      return;
+    }
+
+    const prevBw = getPreviousBodyweightEntry(todayKey);
+    if (quickBwRef) {
+      quickBwRef.textContent = prevBw
+        ? `· last ${formatWeight(prevBw.weight)} ${prevBw.unit}`
+        : `(${settings.unit})`;
+    }
+    if (quickBwInput) {
+      quickBwInput.placeholder = prevBw
+        ? `e.g. ${formatWeight(prevBw.weight)} ${settings.unit} (fasted)`
+        : `Fasted weight (${settings.unit})`;
+    }
+    quickWeighinCard.classList.remove('hidden');
+  }
+
+  function formatIcsLocalDateTime(dateObj, hhmm) {
+    const [hh, mm] = hhmm.split(':').map((n) => String(parseInt(n, 10) || 0).padStart(2, '0'));
+    const y = dateObj.getFullYear();
+    const m = String(dateObj.getMonth() + 1).padStart(2, '0');
+    const d = String(dateObj.getDate()).padStart(2, '0');
+    return `${y}${m}${d}T${hh}${mm}00`;
+  }
+
+  function formatIcsEndDateTime(dateObj, hhmm, addMinutes = 10) {
+    const [h, m] = hhmm.split(':').map((n) => parseInt(n, 10) || 0);
+    const end = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate(), h, m + addMinutes, 0);
+    const y = end.getFullYear();
+    const mo = String(end.getMonth() + 1).padStart(2, '0');
+    const d = String(end.getDate()).padStart(2, '0');
+    const eh = String(end.getHours()).padStart(2, '0');
+    const em = String(end.getMinutes()).padStart(2, '0');
+    return `${y}${mo}${d}T${eh}${em}00`;
+  }
+
+  function getNextMatchingDay(allowedWeekdays) {
+    const dt = new Date();
+    dt.setHours(0, 0, 0, 0);
+    for (let i = 0; i < 7; i++) {
+      const candidate = new Date(dt);
+      candidate.setDate(dt.getDate() + i);
+      if (allowedWeekdays.includes(candidate.getDay())) return candidate;
+    }
+    return dt;
+  }
+
+  function exportWeighinReminderIcs() {
+    const wdTime = settings.reminderWeekday || '08:05';
+    const weTime = settings.reminderWeekend || '11:00';
+    const appBaseUrl = `${window.location.origin}${window.location.pathname}?tab=progress&pmode=bodyweight`;
+
+    const nextWeekday = getNextMatchingDay([1, 2, 3, 4, 5]); // Mon-Fri
+    const nextWeekend = getNextMatchingDay([0, 6]); // Sat-Sun
+    const nowStamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+    const seq = Math.floor(Date.now() / 1000);
+
+    const lines = [
+      'BEGIN:VCALENDAR',
+      'VERSION:2.0',
+      'PRODID:-//IronLog//Weigh-In Reminders//EN',
+      'CALSCALE:GREGORIAN',
+      'METHOD:PUBLISH',
+      'X-WR-CALNAME:IronLog Weigh-In',
+      'BEGIN:VEVENT',
+      'UID:ironlog-weighin-weekday@ironlog.app',
+      `SEQUENCE:${seq}`,
+      `DTSTAMP:${nowStamp}`,
+      `DTSTART:${formatIcsLocalDateTime(nextWeekday, wdTime)}`,
+      `DTEND:${formatIcsEndDateTime(nextWeekday, wdTime, 10)}`,
+      'RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+      'SUMMARY:IronLog · Morning Weigh-In',
+      `DESCRIPTION:Weigh in fasted (before food & drink) and log in IronLog.\\n${appBaseUrl}`,
+      `URL:${appBaseUrl}`,
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'DESCRIPTION:Time for your fasted morning weigh-in!',
+      'TRIGGER:PT0M',
+      'END:VALARM',
+      'END:VEVENT',
+      'BEGIN:VEVENT',
+      'UID:ironlog-weighin-weekend@ironlog.app',
+      `SEQUENCE:${seq}`,
+      `DTSTAMP:${nowStamp}`,
+      `DTSTART:${formatIcsLocalDateTime(nextWeekend, weTime)}`,
+      `DTEND:${formatIcsEndDateTime(nextWeekend, weTime, 10)}`,
+      'RRULE:FREQ=WEEKLY;BYDAY=SA,SU',
+      'SUMMARY:IronLog · Morning Weigh-In',
+      `DESCRIPTION:Weigh in fasted (before food & drink) and log in IronLog.\\n${appBaseUrl}`,
+      `URL:${appBaseUrl}`,
+      'BEGIN:VALARM',
+      'ACTION:DISPLAY',
+      'DESCRIPTION:Time for your fasted morning weigh-in!',
+      'TRIGGER:PT0M',
+      'END:VALARM',
+      'END:VEVENT',
+      'END:VCALENDAR'
+    ];
+
+    const blob = new Blob([lines.join('\r\n') + '\r\n'], { type: 'text/calendar;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'ironlog-weighin-reminders.ics';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    showToast(`Reminder file ready (${wdTime} / ${weTime})`);
+  }
+
   // --- TAB 1: LOG VIEW ---
   function renderLogView() {
+    renderQuickWeighinCard();
     renderActivePlan();
     renderWorkoutSuggestions();
     updateClearWorkoutBtn();
@@ -2373,16 +2521,27 @@
         reviewDateSub.textContent = 'Rest Day';
       }
 
-      checkinBodyweightInput.value =
-        ci.bodyweight !== null && ci.bodyweight !== undefined && ci.bodyweight !== ''
-          ? String(ci.bodyweight)
-          : '';
-
-      const prevBw = getPreviousBodyweightEntry(reviewDateKey);
-      if (prevBw) {
-        checkinBwRef.textContent = `Last: ${formatWeight(prevBw.weight)} ${prevBw.unit}`;
-      } else {
-        checkinBwRef.textContent = '';
+      if (reviewBwDisplay) {
+        const hasBw =
+          ci.bodyweight !== null &&
+          ci.bodyweight !== undefined &&
+          ci.bodyweight !== '' &&
+          Number.isFinite(Number(ci.bodyweight)) &&
+          Number(ci.bodyweight) > 0;
+        const prevBw = getPreviousBodyweightEntry(reviewDateKey);
+        if (hasBw) {
+          const u = ci.bodyweightUnit || settings.unit;
+          let diffStr = '';
+          if (prevBw && prevBw.unit === u) {
+            const d = Math.round((Number(ci.bodyweight) - prevBw.weight) * 10) / 10;
+            if (d !== 0) diffStr = ` (${d > 0 ? '+' : ''}${formatWeight(d)} ${u})`;
+          }
+          reviewBwDisplay.textContent = `${formatWeight(ci.bodyweight)} ${u}${diffStr}`;
+        } else {
+          reviewBwDisplay.textContent = prevBw
+            ? `Not logged · Last: ${formatWeight(prevBw.weight)} ${prevBw.unit}`
+            : 'Not logged yet';
+        }
       }
 
       reviewCheckinCard.querySelectorAll('[data-checkin-field]').forEach((group) => {
@@ -2571,36 +2730,12 @@
     };
   }
 
-  async function handlePasteBodyweight() {
-    if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
-      checkinBodyweightInput.focus();
-      showToast('Tap input and paste manually');
-      return;
-    }
-    try {
-      const text = await navigator.clipboard.readText();
-      const parsed = parseWeightText(text);
-      if (!parsed) {
-        showToast('No weight number found in clipboard');
-        return;
-      }
-      const ci = getOrCreateCheckin(reviewDateKey);
-      ci.bodyweight = parsed.value;
-      ci.bodyweightUnit = parsed.unit || settings.unit;
-      saveCheckins();
-      renderReviewView();
-      showToast(`Morning weight: ${formatWeight(parsed.value)} ${ci.bodyweightUnit}`);
-    } catch {
-      checkinBodyweightInput.focus();
-      showToast('Clipboard blocked — paste into box');
-    }
-  }
-
   function applyUrlSyncParams() {
     try {
       const params = new URLSearchParams(window.location.search);
       const rawBw = params.get('bw');
       const targetTab = params.get('tab');
+      const targetPmode = params.get('pmode');
       const justUpdated = params.get('updated');
       let syncedMessage = '';
 
@@ -2626,7 +2761,11 @@
         }
       }
 
-      if (rawBw !== null || justUpdated || params.has('t')) {
+      if (targetPmode && ['lifts', 'bodyweight', 'calendar'].includes(targetPmode)) {
+        progressMode = targetPmode;
+      }
+
+      if (rawBw !== null || justUpdated || params.has('t') || targetTab || targetPmode) {
         // Clean URL query params so reload won't re-apply stale values
         window.history.replaceState({}, '', window.location.pathname);
       }
@@ -3265,6 +3404,11 @@
           ? `Target: ${formatWeight(settings.targetWeight)} ${settings.unit}`
           : 'Set Target';
     }
+    if (reminderWeekdayTime) reminderWeekdayTime.value = settings.reminderWeekday || '08:05';
+    if (reminderWeekendTime) reminderWeekendTime.value = settings.reminderWeekend || '11:00';
+    if (bwReminderStatus) {
+      bwReminderStatus.textContent = `Mon–Fri ${settings.reminderWeekday || '08:05'} · Sat–Sun ${settings.reminderWeekend || '11:00'}`;
+    }
     if (bwRangePills) {
       bwRangePills.querySelectorAll('.bw-range-btn').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.range === bwChartRange);
@@ -3719,6 +3863,18 @@
           Number(parsed.settings.targetWeight) > 0
         ) {
           settings.targetWeight = Number(parsed.settings.targetWeight);
+        }
+        if (
+          typeof parsed.settings.reminderWeekday === 'string' &&
+          /^\d{2}:\d{2}$/.test(parsed.settings.reminderWeekday)
+        ) {
+          settings.reminderWeekday = parsed.settings.reminderWeekday;
+        }
+        if (
+          typeof parsed.settings.reminderWeekend === 'string' &&
+          /^\d{2}:\d{2}$/.test(parsed.settings.reminderWeekend)
+        ) {
+          settings.reminderWeekend = parsed.settings.reminderWeekend;
         }
         saveSettings();
         applyUnitUI();
@@ -4296,6 +4452,32 @@
       prefillFromWorkout(chip.dataset.workout);
     });
 
+    // Standalone Quick Weigh-In card on Log home
+    if (quickWeighinCard) {
+      quickWeighinCard.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const val = parseFloat(quickBwInput.value);
+        if (!Number.isFinite(val) || val <= 0 || val > 500) {
+          showToast('Enter a valid body weight');
+          return;
+        }
+        const todayKey = getTodayKey();
+        const ci = getOrCreateCheckin(todayKey);
+        ci.bodyweight = Math.round(val * 10) / 10;
+        ci.bodyweightUnit = settings.unit;
+        saveCheckins();
+        quickBwInput.value = '';
+        renderQuickWeighinCard();
+        showToast(`Morning weight saved: ${formatWeight(ci.bodyweight)} ${settings.unit}`);
+      });
+    }
+    if (quickBwDismissBtn) {
+      quickBwDismissBtn.addEventListener('click', () => {
+        localStorage.setItem(WEIGHIN_DISMISS_KEY, getTodayKey());
+        renderQuickWeighinCard();
+      });
+    }
+
     // Log form submit
     setForm.addEventListener('submit', handleLogSubmit);
 
@@ -4553,6 +4735,30 @@
       });
     }
 
+    if (reminderWeekdayTime) {
+      reminderWeekdayTime.addEventListener('change', () => {
+        if (/^\d{2}:\d{2}$/.test(reminderWeekdayTime.value)) {
+          settings.reminderWeekday = reminderWeekdayTime.value;
+          saveSettings();
+          renderBodyweightProgressView();
+          showToast(`Mon–Fri reminder set to ${settings.reminderWeekday}`);
+        }
+      });
+    }
+    if (reminderWeekendTime) {
+      reminderWeekendTime.addEventListener('change', () => {
+        if (/^\d{2}:\d{2}$/.test(reminderWeekendTime.value)) {
+          settings.reminderWeekend = reminderWeekendTime.value;
+          saveSettings();
+          renderBodyweightProgressView();
+          showToast(`Sat–Sun reminder set to ${settings.reminderWeekend}`);
+        }
+      });
+    }
+    if (exportReminderIcsBtn) {
+      exportReminderIcsBtn.addEventListener('click', exportWeighinReminderIcs);
+    }
+
     if (bwHistoryList) {
       bwHistoryList.addEventListener('click', (e) => {
         const delBtn = e.target.closest('[data-bw-delete-date]');
@@ -4707,16 +4913,21 @@
       renderReviewView();
     });
 
-    checkinBodyweightInput.addEventListener('input', () => {
-      const ci = getOrCreateCheckin(reviewDateKey);
-      const raw = checkinBodyweightInput.value.trim();
-      ci.bodyweight = raw === '' ? null : parseFloat(raw);
-      ci.bodyweightUnit = settings.unit;
-      saveCheckins();
-      geminiPromptPreview.textContent = buildSingleDayPrompt(reviewDateKey);
-    });
-    if (pasteBwBtn) {
-      pasteBwBtn.addEventListener('click', handlePasteBodyweight);
+    if (reviewBwEditBtn) {
+      reviewBwEditBtn.addEventListener('click', () => {
+        progressMode = 'bodyweight';
+        if (bwLogDate) bwLogDate.value = reviewDateKey;
+        const ci = checkins[reviewDateKey];
+        if (bwLogInput) {
+          bwLogInput.value =
+            ci && ci.bodyweight !== null && ci.bodyweight !== undefined && ci.bodyweight !== ''
+              ? String(ci.bodyweight)
+              : '';
+        }
+        switchTab('progress');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        setTimeout(() => bwLogInput && bwLogInput.focus(), 80);
+      });
     }
 
     if (checkinDayTypeControl) {
