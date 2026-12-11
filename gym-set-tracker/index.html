@@ -15,7 +15,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=2.8" />
+  <link rel="stylesheet" href="styles.css?v=2.9" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -24,11 +24,15 @@
       <div class="header-left">
         <div class="title-row">
           <h1 class="app-title" id="header-title">Today</h1>
-          <span class="version-badge" id="app-version-badge">v2.8</span>
+          <span class="version-badge" id="app-version-badge">v2.9</span>
         </div>
         <p class="app-subtitle" id="header-subtitle"></p>
       </div>
       <div class="header-actions">
+        <button type="button" id="cloud-header-btn" class="cloud-pill hidden" aria-label="Cloud backup status" title="Cloud Auto-Backup">
+          <span class="cloud-dot" id="cloud-header-dot"></span>
+          <span id="cloud-header-text">Synced</span>
+        </button>
         <button type="button" id="unit-toggle-btn" class="pill-btn" aria-label="Toggle weight unit">
           <span id="unit-label">kg</span>
         </button>
@@ -731,6 +735,55 @@
     </div>
   </div>
 
+  <!-- Cloud Auto-Backup Modal (GitHub Private Repo) -->
+  <div id="cloud-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cloud-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="cloud-modal-title" class="modal-title">Cloud Auto-Backup</h2>
+        <button type="button" class="icon-btn" id="cloud-close-btn" aria-label="Close">✕</button>
+      </div>
+      <form id="cloud-form" autocomplete="off">
+        <div class="field-group">
+          <label for="cloud-repo-input" class="field-label">Private GitHub Repo</label>
+          <input
+            type="text"
+            id="cloud-repo-input"
+            class="text-input"
+            placeholder="e.g. lazyrat021/gymlog-data"
+            required
+            autocapitalize="none"
+            autocorrect="off"
+            spellcheck="false"
+          />
+        </div>
+        <div class="field-group">
+          <label for="cloud-token-input" class="field-label">GitHub Personal Access Token</label>
+          <input
+            type="password"
+            id="cloud-token-input"
+            class="text-input"
+            placeholder="github_pat_... (stored on device only)"
+            required
+            autocapitalize="none"
+            autocorrect="off"
+            spellcheck="false"
+          />
+        </div>
+        <label class="checkbox-row">
+          <input type="checkbox" id="cloud-auto-checkbox" checked />
+          <span>Auto-backup automatically after every change</span>
+        </label>
+        <div class="template-preview-note" id="cloud-status-note">Not connected yet.</div>
+        <div class="cloud-actions">
+          <button type="submit" id="cloud-save-backup-btn" class="primary-btn">Save &amp; Backup Now</button>
+          <button type="button" id="cloud-restore-btn" class="secondary-btn full-width">Restore from GitHub</button>
+          <button type="button" id="cloud-disconnect-btn" class="text-btn cloud-disconnect-btn hidden">Disconnect Cloud Backup</button>
+        </div>
+      </form>
+      <p class="storage-note">Your token stays privately in this iPhone's local storage and is never included in backup files.</p>
+    </div>
+  </div>
+
   <!-- Settings & Backup Modal -->
   <div id="backup-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="backup-modal-title">
     <div class="modal-sheet">
@@ -741,8 +794,15 @@
       <div class="settings-list">
         <div class="setting-row">
           <div>
+            <div class="setting-label">Cloud Auto-Backup (GitHub)</div>
+            <div class="setting-desc" id="settings-cloud-status">Off · Tap to connect private repo</div>
+          </div>
+          <button type="button" id="open-cloud-modal-btn" class="secondary-btn">Setup</button>
+        </div>
+        <div class="setting-row">
+          <div>
             <div class="setting-label">App Updates</div>
-            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.8</span></div>
+            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.9</span></div>
           </div>
           <button type="button" id="check-update-btn" class="secondary-btn">Check Now</button>
         </div>
@@ -795,7 +855,7 @@
           <button type="button" id="clear-all-btn" class="danger-btn small">Clear</button>
         </div>
       </div>
-      <p class="storage-note">IronLog <span id="settings-version-text">v2.8</span> · Stored privately on your iPhone, 100% offline.</p>
+      <p class="storage-note">IronLog <span id="settings-version-text">v2.9</span> · Stored privately on your iPhone, 100% offline.</p>
     </div>
   </div>
 
@@ -811,6 +871,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=2.8"></script>
+  <script src="app.js?v=2.9"></script>
 </body>
 </html>

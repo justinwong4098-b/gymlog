@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v2.8';
+  const APP_VERSION = 'v2.9';
   const STORAGE_KEY = 'ironlog_sets_v1';
   const SETTINGS_KEY = 'ironlog_settings_v1';
   const TEMPLATES_KEY = 'ironlog_templates_v1';
@@ -9,6 +9,8 @@
   const ACTIVE_PLAN_KEY = 'ironlog_active_plan_v1';
   const CHECKINS_KEY = 'ironlog_checkins_v1';
   const WEEKLY_CHECKINS_KEY = 'ironlog_weekly_checkins_v1';
+  const CLOUD_CONFIG_KEY = 'ironlog_cloud_v1';
+  const CLOUD_BACKUP_FILE = 'ironlog-backup.json';
 
   const TEMPLATE_COLORS = [
     { id: 'amber',  label: 'Amber',  hex: '#f59e0b', bg: 'rgba(245, 158, 11, 0.15)', border: 'rgba(245, 158, 11, 0.45)' },
@@ -33,6 +35,10 @@
   let dayNames = loadDayNames();
   let checkins = loadCheckins();
   let weeklyCheckins = loadWeeklyCheckins();
+  let cloudConfig = loadCloudConfig();
+  let cloudSyncTimer = null;
+  let isCloudSyncing = false;
+  let suppressAutoSync = false;
   let activePlan = loadActivePlan();
   let pendingTemplateDateKey = null;
   let pendingTemplateExercises = [];
@@ -64,6 +70,21 @@
   const settingsVersionText = document.getElementById('settings-version-text');
   const settingsVersionInline = document.getElementById('settings-version-inline');
   const checkUpdateBtn = document.getElementById('check-update-btn');
+  const cloudHeaderBtn = document.getElementById('cloud-header-btn');
+  const cloudHeaderDot = document.getElementById('cloud-header-dot');
+  const cloudHeaderText = document.getElementById('cloud-header-text');
+  const settingsCloudStatus = document.getElementById('settings-cloud-status');
+  const openCloudModalBtn = document.getElementById('open-cloud-modal-btn');
+  const cloudModal = document.getElementById('cloud-modal');
+  const cloudCloseBtn = document.getElementById('cloud-close-btn');
+  const cloudForm = document.getElementById('cloud-form');
+  const cloudRepoInput = document.getElementById('cloud-repo-input');
+  const cloudTokenInput = document.getElementById('cloud-token-input');
+  const cloudAutoCheckbox = document.getElementById('cloud-auto-checkbox');
+  const cloudStatusNote = document.getElementById('cloud-status-note');
+  const cloudSaveBackupBtn = document.getElementById('cloud-save-backup-btn');
+  const cloudRestoreBtn = document.getElementById('cloud-restore-btn');
+  const cloudDisconnectBtn = document.getElementById('cloud-disconnect-btn');
   const unitToggleBtn = document.getElementById('unit-toggle-btn');
   const unitLabel = document.getElementById('unit-label');
   const modalUnitBtn = document.getElementById('modal-unit-btn');
@@ -225,6 +246,7 @@
 
   function saveSets() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(sets));
+    scheduleCloudSync();
   }
 
   function loadSettings() {
@@ -246,6 +268,7 @@
 
   function saveSettings() {
     localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+    scheduleCloudSync();
   }
 
   function extractOrderedExercises(list) {
@@ -317,6 +340,7 @@
 
   function saveTemplates() {
     localStorage.setItem(TEMPLATES_KEY, JSON.stringify(templates));
+    scheduleCloudSync();
   }
 
   function loadDayNames() {
@@ -332,6 +356,7 @@
 
   function saveDayNames() {
     localStorage.setItem(DAY_NAMES_KEY, JSON.stringify(dayNames));
+    scheduleCloudSync();
   }
 
   function loadCheckins() {
@@ -347,6 +372,7 @@
 
   function saveCheckins() {
     localStorage.setItem(CHECKINS_KEY, JSON.stringify(checkins));
+    scheduleCloudSync();
   }
 
   function loadWeeklyCheckins() {
@@ -362,6 +388,32 @@
 
   function saveWeeklyCheckins() {
     localStorage.setItem(WEEKLY_CHECKINS_KEY, JSON.stringify(weeklyCheckins));
+    scheduleCloudSync();
+  }
+
+  function loadCloudConfig() {
+    try {
+      const raw = localStorage.getItem(CLOUD_CONFIG_KEY);
+      if (!raw) {
+        return { repo: '', token: '', autoSync: true, lastSyncedAt: null, pending: false, lastError: '' };
+      }
+      const p = JSON.parse(raw);
+      return {
+        repo: typeof p.repo === 'string' ? p.repo : '',
+        token: typeof p.token === 'string' ? p.token : '',
+        autoSync: p.autoSync !== false,
+        lastSyncedAt: typeof p.lastSyncedAt === 'string' ? p.lastSyncedAt : null,
+        pending: Boolean(p.pending),
+        lastError: typeof p.lastError === 'string' ? p.lastError : ''
+      };
+    } catch {
+      return { repo: '', token: '', autoSync: true, lastSyncedAt: null, pending: false, lastError: '' };
+    }
+  }
+
+  function saveCloudConfig() {
+    localStorage.setItem(CLOUD_CONFIG_KEY, JSON.stringify(cloudConfig));
+    updateCloudStatusUI();
   }
 
   function getOrCreateWeeklyCheckin(weekStartKey) {
@@ -3503,9 +3555,9 @@
     if (activeTab === 'progress') renderProgressView();
   }
 
-  // --- Backup / Restore ---
-  function handleExport() {
-    const payload = {
+  // --- Backup / Restore & GitHub Cloud Auto-Sync ---
+  function buildBackupPayload() {
+    return {
       app: 'IronLog',
       version: APP_VERSION,
       exportedAt: new Date().toISOString(),
@@ -3516,6 +3568,146 @@
       checkins,
       weeklyCheckins
     };
+  }
+
+  function hasAnyLocalData() {
+    return (
+      sets.length > 0 ||
+      templates.length > 0 ||
+      Object.keys(checkins).length > 0 ||
+      Object.keys(weeklyCheckins).length > 0
+    );
+  }
+
+  function applyImportedBackupPayload(parsed) {
+    const incoming = Array.isArray(parsed) ? parsed : parsed.sets;
+    if (!Array.isArray(incoming)) throw new Error('Invalid format');
+
+    suppressAutoSync = true;
+    try {
+      const valid = incoming.filter(
+        (s) =>
+          s &&
+          typeof s.workout === 'string' &&
+          Number.isFinite(Number(s.weight)) &&
+          Number.isFinite(Number(s.reps))
+      );
+
+      const existingIds = new Set(sets.map((s) => s.id));
+      let added = 0;
+      for (const item of valid) {
+        const id = item.id || generateId();
+        if (!existingIds.has(id)) {
+          sets.push({
+            id,
+            date: item.date || getTodayKey(new Date(item.createdAt || Date.now())),
+            createdAt: item.createdAt || new Date().toISOString(),
+            workout: normalizeWorkoutName(item.workout),
+            weight: Number(item.weight),
+            unit: item.unit === 'lb' ? 'lb' : 'kg',
+            setType: ['top', 'backoff', 'normal'].includes(item.setType) ? item.setType : 'normal',
+            reps: Math.max(1, parseInt(item.reps, 10)),
+            restTime: typeof item.restTime === 'string' ? item.restTime : '',
+            remark: typeof item.remark === 'string' ? item.remark : ''
+          });
+          existingIds.add(id);
+          added++;
+        }
+      }
+      saveSets();
+
+      // Restore settings if present
+      if (parsed.settings && typeof parsed.settings === 'object' && !Array.isArray(parsed.settings)) {
+        if (parsed.settings.unit === 'lb' || parsed.settings.unit === 'kg') {
+          settings.unit = parsed.settings.unit;
+        }
+        if (typeof parsed.settings.goal === 'string' && parsed.settings.goal) {
+          settings.goal = parsed.settings.goal;
+        }
+        if (parsed.settings.promptLang === 'en' || parsed.settings.promptLang === 'zh') {
+          settings.promptLang = parsed.settings.promptLang;
+        }
+        if (['screenshot', 'manual', 'none'].includes(parsed.settings.singleDayNutrition)) {
+          settings.singleDayNutrition = parsed.settings.singleDayNutrition;
+        }
+        saveSettings();
+        applyUnitUI();
+      }
+
+      // Import templates
+      if (Array.isArray(parsed.templates)) {
+        const existingTplIds = new Set(templates.map((t) => t.id));
+        const existingTplNames = new Set(templates.map((t) => t.name.toLowerCase()));
+        for (const t of parsed.templates) {
+          if (!t || typeof t.name !== 'string') continue;
+          const exercises = Array.isArray(t.exercises)
+            ? extractOrderedExercises(t.exercises)
+            : Array.isArray(t.items)
+              ? extractOrderedExercises(t.items)
+              : [];
+          const cleanName = normalizeWorkoutName(t.name);
+          if (exercises.length > 0 && cleanName) {
+            const id = t.id || generateId();
+            if (!existingTplIds.has(id) && !existingTplNames.has(cleanName.toLowerCase())) {
+              templates.push({
+                id,
+                name: cleanName,
+                color: TEMPLATE_COLORS.some((c) => c.id === t.color)
+                  ? t.color
+                  : getNextAutoColorId(),
+                createdAt: t.createdAt || new Date().toISOString(),
+                exercises
+              });
+              existingTplIds.add(id);
+              existingTplNames.add(cleanName.toLowerCase());
+            }
+          }
+        }
+        saveTemplates();
+      }
+
+      // Import day names
+      if (parsed.dayNames && typeof parsed.dayNames === 'object' && !Array.isArray(parsed.dayNames)) {
+        for (const [dk, name] of Object.entries(parsed.dayNames)) {
+          if (typeof name === 'string' && name.trim() && !dayNames[dk]) {
+            dayNames[dk] = normalizeWorkoutName(name);
+          }
+        }
+        saveDayNames();
+      }
+
+      // Import daily check-ins
+      if (parsed.checkins && typeof parsed.checkins === 'object' && !Array.isArray(parsed.checkins)) {
+        for (const [dk, ci] of Object.entries(parsed.checkins)) {
+          if (ci && typeof ci === 'object' && !checkins[dk]) {
+            checkins[dk] = ci;
+          }
+        }
+        saveCheckins();
+      }
+
+      // Import weekly Sunday check-ins
+      if (
+        parsed.weeklyCheckins &&
+        typeof parsed.weeklyCheckins === 'object' &&
+        !Array.isArray(parsed.weeklyCheckins)
+      ) {
+        for (const [wk, wci] of Object.entries(parsed.weeklyCheckins)) {
+          if (wci && typeof wci === 'object' && !weeklyCheckins[wk]) {
+            weeklyCheckins[wk] = wci;
+          }
+        }
+        saveWeeklyCheckins();
+      }
+
+      return added;
+    } finally {
+      suppressAutoSync = false;
+    }
+  }
+
+  function handleExport() {
+    const payload = buildBackupPayload();
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -3536,102 +3728,10 @@
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result));
-        const incoming = Array.isArray(parsed) ? parsed : parsed.sets;
-        if (!Array.isArray(incoming)) throw new Error('Invalid format');
-
-        const valid = incoming.filter(
-          (s) => s && typeof s.workout === 'string' && Number.isFinite(Number(s.weight)) && Number.isFinite(Number(s.reps))
-        );
-
-        const existingIds = new Set(sets.map((s) => s.id));
-        let added = 0;
-        for (const item of valid) {
-          const id = item.id || generateId();
-          if (!existingIds.has(id)) {
-            sets.push({
-              id,
-              date: item.date || getTodayKey(new Date(item.createdAt || Date.now())),
-              createdAt: item.createdAt || new Date().toISOString(),
-              workout: normalizeWorkoutName(item.workout),
-              weight: Number(item.weight),
-              unit: item.unit === 'lb' ? 'lb' : 'kg',
-              setType: ['top', 'backoff', 'normal'].includes(item.setType) ? item.setType : 'normal',
-              reps: Math.max(1, parseInt(item.reps, 10)),
-              restTime: typeof item.restTime === 'string' ? item.restTime : '',
-              remark: typeof item.remark === 'string' ? item.remark : ''
-            });
-            existingIds.add(id);
-            added++;
-          }
-        }
-
-        saveSets();
-
-        // Also import templates if present
-        if (Array.isArray(parsed.templates)) {
-          const existingTplIds = new Set(templates.map((t) => t.id));
-          for (const t of parsed.templates) {
-            if (!t || typeof t.name !== 'string') continue;
-            const exercises = Array.isArray(t.exercises)
-              ? extractOrderedExercises(t.exercises)
-              : Array.isArray(t.items)
-                ? extractOrderedExercises(t.items)
-                : [];
-            if (exercises.length > 0) {
-              const id = t.id || generateId();
-              if (!existingTplIds.has(id)) {
-                templates.push({
-                  id,
-                  name: normalizeWorkoutName(t.name),
-                  color: TEMPLATE_COLORS.some((c) => c.id === t.color)
-                    ? t.color
-                    : getNextAutoColorId(),
-                  createdAt: t.createdAt || new Date().toISOString(),
-                  exercises
-                });
-                existingTplIds.add(id);
-              }
-            }
-          }
-          saveTemplates();
-        }
-
-        // Also import day names if present
-        if (parsed.dayNames && typeof parsed.dayNames === 'object' && !Array.isArray(parsed.dayNames)) {
-          for (const [dk, name] of Object.entries(parsed.dayNames)) {
-            if (typeof name === 'string' && name.trim() && !dayNames[dk]) {
-              dayNames[dk] = normalizeWorkoutName(name);
-            }
-          }
-          saveDayNames();
-        }
-
-        // Also import daily check-ins if present
-        if (parsed.checkins && typeof parsed.checkins === 'object' && !Array.isArray(parsed.checkins)) {
-          for (const [dk, ci] of Object.entries(parsed.checkins)) {
-            if (ci && typeof ci === 'object' && !checkins[dk]) {
-              checkins[dk] = ci;
-            }
-          }
-          saveCheckins();
-        }
-
-        // Also import weekly Sunday check-ins if present
-        if (
-          parsed.weeklyCheckins &&
-          typeof parsed.weeklyCheckins === 'object' &&
-          !Array.isArray(parsed.weeklyCheckins)
-        ) {
-          for (const [wk, wci] of Object.entries(parsed.weeklyCheckins)) {
-            if (wci && typeof wci === 'object' && !weeklyCheckins[wk]) {
-              weeklyCheckins[wk] = wci;
-            }
-          }
-          saveWeeklyCheckins();
-        }
-
+        const added = applyImportedBackupPayload(parsed);
         backupModal.classList.add('hidden');
         refreshActiveView();
+        scheduleCloudSync();
         showToast(`Imported ${added} ${added === 1 ? 'set' : 'sets'}`);
       } catch {
         showToast('Invalid backup file');
@@ -3640,6 +3740,334 @@
       }
     };
     reader.readAsText(file);
+  }
+
+  function normalizeRepoSlug(raw) {
+    return String(raw || '')
+      .trim()
+      .replace(/^https?:\/\/github\.com\//i, '')
+      .replace(/\.git$/i, '')
+      .replace(/^\/+|\/+$/g, '');
+  }
+
+  function isCloudConfigured() {
+    return Boolean(cloudConfig.repo && cloudConfig.token);
+  }
+
+  function utf8ToBase64(str) {
+    const bytes = new TextEncoder().encode(str);
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+    }
+    return btoa(binary);
+  }
+
+  function base64ToUtf8(b64) {
+    const clean = String(b64 || '').replace(/\s+/g, '');
+    const binary = atob(clean);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new TextDecoder().decode(bytes);
+  }
+
+  function formatRelativeSyncTime(iso) {
+    if (!iso) return 'Never';
+    try {
+      const dt = new Date(iso);
+      const diffSec = Math.max(0, Math.floor((Date.now() - dt.getTime()) / 1000));
+      if (diffSec < 60) return 'Just now';
+      if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+      return dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch {
+      return '';
+    }
+  }
+
+  function updateCloudStatusUI() {
+    const configured = isCloudConfigured();
+
+    if (cloudHeaderBtn) {
+      cloudHeaderBtn.classList.toggle('hidden', !configured);
+    }
+    if (configured && cloudHeaderDot && cloudHeaderText) {
+      cloudHeaderDot.classList.remove('syncing', 'pending', 'error');
+      if (isCloudSyncing) {
+        cloudHeaderDot.classList.add('syncing');
+        cloudHeaderText.textContent = 'Syncing';
+      } else if (cloudConfig.lastError) {
+        cloudHeaderDot.classList.add('error');
+        cloudHeaderText.textContent = 'Sync Err';
+      } else if (cloudConfig.pending) {
+        cloudHeaderDot.classList.add('pending');
+        cloudHeaderText.textContent = 'Pending';
+      } else {
+        cloudHeaderText.textContent = 'Synced';
+      }
+    }
+
+    if (settingsCloudStatus) {
+      if (!configured) {
+        settingsCloudStatus.textContent = 'Off · Tap to connect private repo';
+      } else if (isCloudSyncing) {
+        settingsCloudStatus.textContent = `Syncing to ${cloudConfig.repo}...`;
+      } else if (cloudConfig.lastError) {
+        settingsCloudStatus.textContent = `Error · ${cloudConfig.lastError}`;
+      } else if (cloudConfig.pending) {
+        settingsCloudStatus.textContent = `Pending sync · ${cloudConfig.repo}`;
+      } else {
+        settingsCloudStatus.textContent = `Synced ${formatRelativeSyncTime(cloudConfig.lastSyncedAt)} · ${cloudConfig.repo}`;
+      }
+    }
+
+    if (openCloudModalBtn) {
+      openCloudModalBtn.textContent = configured ? 'Manage' : 'Setup';
+    }
+
+    if (cloudStatusNote) {
+      if (!configured) {
+        cloudStatusNote.textContent = 'Not connected yet. Create a Private GitHub repo (e.g. lazyrat021/gymlog-data) and paste a token with Contents: Read & Write permission.';
+      } else if (isCloudSyncing) {
+        cloudStatusNote.textContent = `Syncing backup to ${cloudConfig.repo}...`;
+      } else if (cloudConfig.lastError) {
+        cloudStatusNote.textContent = `Last sync failed: ${cloudConfig.lastError}`;
+      } else if (cloudConfig.lastSyncedAt) {
+        cloudStatusNote.textContent = `Connected to ${cloudConfig.repo} · Last synced: ${formatRelativeSyncTime(cloudConfig.lastSyncedAt)} (${sets.length} sets, ${templates.length} templates)`;
+      } else {
+        cloudStatusNote.textContent = `Connected to ${cloudConfig.repo} · Ready to backup or restore.`;
+      }
+    }
+
+    if (cloudDisconnectBtn) {
+      cloudDisconnectBtn.classList.toggle('hidden', !configured);
+    }
+  }
+
+  function openCloudModal() {
+    backupModal.classList.add('hidden');
+    cloudRepoInput.value = cloudConfig.repo || 'lazyrat021/gymlog-data';
+    cloudTokenInput.value = cloudConfig.token || '';
+    cloudAutoCheckbox.checked = cloudConfig.autoSync !== false;
+    updateCloudStatusUI();
+    cloudModal.classList.remove('hidden');
+  }
+
+  function closeCloudModal() {
+    cloudModal.classList.add('hidden');
+  }
+
+  function scheduleCloudSync() {
+    if (suppressAutoSync || !isCloudConfigured() || !cloudConfig.autoSync) return;
+    cloudConfig.pending = true;
+    saveCloudConfig();
+
+    clearTimeout(cloudSyncTimer);
+    cloudSyncTimer = setTimeout(() => {
+      pushBackupToGitHub({ manual: false });
+    }, 4000);
+  }
+
+  async function fetchCloudBackupFile(repo, token) {
+    const url = `https://api.github.com/repos/${repo}/contents/${CLOUD_BACKUP_FILE}?t=${Date.now()}`;
+    const res = await fetch(url, {
+      method: 'GET',
+      cache: 'no-store',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28'
+      }
+    });
+
+    if (res.status === 404) {
+      // Distinguish between missing repo vs missing file
+      const repoRes = await fetch(`https://api.github.com/repos/${repo}`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/vnd.github+json'
+        }
+      });
+      if (!repoRes.ok) {
+        throw new Error('Repo not found or token lacks access');
+      }
+      return { exists: false, sha: null, data: null };
+    }
+
+    if (res.status === 401) throw new Error('Invalid GitHub token');
+    if (res.status === 403) throw new Error('Token needs Contents: Read & Write permission');
+    if (!res.ok) throw new Error(`GitHub API error (${res.status})`);
+
+    const json = await res.json();
+    let parsedData = null;
+    if (json && typeof json.content === 'string') {
+      parsedData = JSON.parse(base64ToUtf8(json.content));
+    }
+    return { exists: true, sha: json.sha, data: parsedData };
+  }
+
+  async function pushBackupToGitHub({ manual = false, retry = true } = {}) {
+    if (!isCloudConfigured()) return false;
+    if (isCloudSyncing) return false;
+
+    if (!navigator.onLine) {
+      cloudConfig.pending = true;
+      saveCloudConfig();
+      if (manual) showToast('Offline — will auto-backup when online');
+      return false;
+    }
+
+    isCloudSyncing = true;
+    cloudConfig.lastError = '';
+    updateCloudStatusUI();
+
+    try {
+      const existing = await fetchCloudBackupFile(cloudConfig.repo, cloudConfig.token);
+
+      // Safeguard: never overwrite an existing cloud backup with an empty local phone!
+      if (!hasAnyLocalData() && existing.exists && existing.data) {
+        isCloudSyncing = false;
+        cloudConfig.pending = false;
+        saveCloudConfig();
+        if (manual) {
+          const wantRestore = window.confirm(
+            'Your phone has no local workouts yet, but a cloud backup already exists in GitHub. Restore from GitHub instead?'
+          );
+          if (wantRestore) {
+            await restoreBackupFromGitHub();
+          }
+        }
+        return false;
+      }
+
+      const payload = buildBackupPayload();
+      const encoded = utf8ToBase64(JSON.stringify(payload, null, 2));
+      const putUrl = `https://api.github.com/repos/${cloudConfig.repo}/contents/${CLOUD_BACKUP_FILE}`;
+
+      const body = {
+        message: `IronLog backup (${getTodayKey()} · ${sets.length} sets)`,
+        content: encoded
+      };
+      if (existing.exists && existing.sha) {
+        body.sha = existing.sha;
+      }
+
+      const putRes = await fetch(putUrl, {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${cloudConfig.token}`,
+          Accept: 'application/vnd.github+json',
+          'Content-Type': 'application/json',
+          'X-GitHub-Api-Version': '2022-11-28'
+        },
+        body: JSON.stringify(body)
+      });
+
+      if (putRes.status === 409 && retry) {
+        isCloudSyncing = false;
+        return pushBackupToGitHub({ manual, retry: false });
+      }
+      if (putRes.status === 401) throw new Error('Invalid GitHub token');
+      if (putRes.status === 403) throw new Error('Token needs Contents: Read & Write');
+      if (!putRes.ok) throw new Error(`Upload failed (${putRes.status})`);
+
+      cloudConfig.lastSyncedAt = new Date().toISOString();
+      cloudConfig.pending = false;
+      cloudConfig.lastError = '';
+      isCloudSyncing = false;
+      saveCloudConfig();
+      if (manual) showToast('Backed up to GitHub!');
+      return true;
+    } catch (err) {
+      isCloudSyncing = false;
+      cloudConfig.lastError = err && err.message ? err.message : 'Sync failed';
+      cloudConfig.pending = true;
+      saveCloudConfig();
+      if (manual) showToast(`Cloud error: ${cloudConfig.lastError}`);
+      return false;
+    }
+  }
+
+  async function restoreBackupFromGitHub() {
+    const repo = normalizeRepoSlug(cloudRepoInput.value || cloudConfig.repo);
+    const token = (cloudTokenInput.value || cloudConfig.token || '').trim();
+    if (!repo || !token) {
+      showToast('Enter repo and token first');
+      return;
+    }
+    if (!navigator.onLine) {
+      showToast("You're offline");
+      return;
+    }
+
+    cloudConfig.repo = repo;
+    cloudConfig.token = token;
+    cloudConfig.autoSync = cloudAutoCheckbox.checked;
+    isCloudSyncing = true;
+    cloudConfig.lastError = '';
+    updateCloudStatusUI();
+
+    try {
+      const existing = await fetchCloudBackupFile(repo, token);
+      if (!existing.exists || !existing.data) {
+        throw new Error('No ironlog-backup.json found in repo yet');
+      }
+
+      const added = applyImportedBackupPayload(existing.data);
+      cloudConfig.lastSyncedAt = new Date().toISOString();
+      cloudConfig.pending = false;
+      cloudConfig.lastError = '';
+      isCloudSyncing = false;
+      saveCloudConfig();
+      closeCloudModal();
+      refreshActiveView();
+      showToast(`Restored from GitHub (+${added} sets)`);
+    } catch (err) {
+      isCloudSyncing = false;
+      cloudConfig.lastError = err && err.message ? err.message : 'Restore failed';
+      saveCloudConfig();
+      showToast(`Restore failed: ${cloudConfig.lastError}`);
+    }
+  }
+
+  async function handleCloudFormSubmit(e) {
+    e.preventDefault();
+    const repo = normalizeRepoSlug(cloudRepoInput.value);
+    const token = cloudTokenInput.value.trim();
+    if (!repo || !repo.includes('/')) {
+      showToast('Use format: username/repo-name');
+      cloudRepoInput.focus();
+      return;
+    }
+    if (!token) {
+      showToast('Enter your GitHub token');
+      cloudTokenInput.focus();
+      return;
+    }
+
+    cloudConfig.repo = repo;
+    cloudConfig.token = token;
+    cloudConfig.autoSync = cloudAutoCheckbox.checked;
+    cloudConfig.lastError = '';
+    saveCloudConfig();
+
+    const ok = await pushBackupToGitHub({ manual: true });
+    if (ok) {
+      closeCloudModal();
+    }
+  }
+
+  function handleCloudDisconnect() {
+    if (!window.confirm('Disconnect GitHub Cloud Auto-Backup on this device? (Your local & GitHub data will NOT be deleted.)')) {
+      return;
+    }
+    clearTimeout(cloudSyncTimer);
+    cloudConfig = { repo: '', token: '', autoSync: true, lastSyncedAt: null, pending: false, lastError: '' };
+    saveCloudConfig();
+    closeCloudModal();
+    showToast('Cloud backup disconnected');
   }
 
   function handleClearAll() {
@@ -4232,6 +4660,36 @@
     if (checkUpdateBtn) {
       checkUpdateBtn.addEventListener('click', () => checkForUpdates(true));
     }
+
+    // Cloud Auto-Backup Modal & Network Retry Listeners
+    if (cloudHeaderBtn) {
+      cloudHeaderBtn.addEventListener('click', openCloudModal);
+    }
+    if (openCloudModalBtn) {
+      openCloudModalBtn.addEventListener('click', openCloudModal);
+    }
+    if (cloudCloseBtn) {
+      cloudCloseBtn.addEventListener('click', closeCloudModal);
+    }
+    if (cloudModal) {
+      cloudModal.addEventListener('click', (e) => {
+        if (e.target === cloudModal) closeCloudModal();
+      });
+    }
+    if (cloudForm) {
+      cloudForm.addEventListener('submit', handleCloudFormSubmit);
+    }
+    if (cloudRestoreBtn) {
+      cloudRestoreBtn.addEventListener('click', restoreBackupFromGitHub);
+    }
+    if (cloudDisconnectBtn) {
+      cloudDisconnectBtn.addEventListener('click', handleCloudDisconnect);
+    }
+    window.addEventListener('online', () => {
+      if (isCloudConfigured() && cloudConfig.pending) {
+        pushBackupToGitHub({ manual: false });
+      }
+    });
   }
 
   // --- Auto-Update & Service Worker Registration ---
@@ -4388,6 +4846,9 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         checkForUpdates(false);
+        if (isCloudConfigured() && cloudConfig.pending && navigator.onLine) {
+          pushBackupToGitHub({ manual: false });
+        }
       }
     });
   }
@@ -4402,6 +4863,10 @@
     updateHeader();
     renderLogView();
     applyUrlSyncParams();
+    updateCloudStatusUI();
+    if (isCloudConfigured() && cloudConfig.pending && navigator.onLine) {
+      pushBackupToGitHub({ manual: false });
+    }
     registerServiceWorker();
   }
 

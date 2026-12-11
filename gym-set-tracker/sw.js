@@ -1,9 +1,9 @@
-const CACHE_NAME = 'ironlog-cache-v2.8';
+const CACHE_NAME = 'ironlog-cache-v2.9';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=2.8',
-  './app.js?v=2.8',
+  './styles.css?v=2.9',
+  './app.js?v=2.9',
   './manifest.json',
   './icons/icon-180.png',
   './icons/icon-192.png',

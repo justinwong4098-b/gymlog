@@ -2096,6 +2096,62 @@ body {
   margin-left: 2px;
 }
 
+/* Cloud Auto-Backup Status Pill & Modal */
+.cloud-pill {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: var(--surface-elevated);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.cloud-pill:active {
+  background: var(--surface-pressed);
+}
+
+.cloud-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #22c55e;
+  flex-shrink: 0;
+}
+
+.cloud-dot.syncing,
+.cloud-dot.pending {
+  background: var(--top-color);
+}
+
+.cloud-dot.error {
+  background: var(--danger);
+}
+
+#cloud-form {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.cloud-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.cloud-disconnect-btn {
+  color: var(--danger);
+  text-align: center;
+  padding: 6px;
+}
+
 /* Update / Reboot Overlay */
 .update-overlay {
   position: fixed;
