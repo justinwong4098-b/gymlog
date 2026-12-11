@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v2.9';
+  const APP_VERSION = 'v2.10';
   const STORAGE_KEY = 'ironlog_sets_v1';
   const SETTINGS_KEY = 'ironlog_settings_v1';
   const TEMPLATES_KEY = 'ironlog_templates_v1';
@@ -142,13 +142,7 @@
   const checkinBodyweightInput = document.getElementById('checkin-bodyweight');
   const pasteBwBtn = document.getElementById('paste-bw-btn');
   const checkinBwRef = document.getElementById('checkin-bw-ref');
-  const checkinNutritionModePills = document.getElementById('checkin-nutrition-mode-pills');
-  const checkinMacroGrid = document.getElementById('checkin-macro-grid');
   const settingsMfpCsvInput = document.getElementById('settings-mfp-csv-input');
-  const checkinCaloriesInput = document.getElementById('checkin-calories');
-  const checkinProteinInput = document.getElementById('checkin-protein');
-  const checkinCarbsGInput = document.getElementById('checkin-carbs-g');
-  const checkinFatInput = document.getElementById('checkin-fat');
   const checkinJointsPills = document.getElementById('checkin-joints-pills');
   const checkinNoteInput = document.getElementById('checkin-note');
   const promptLangBtn = document.getElementById('prompt-lang-btn');
@@ -2023,17 +2017,6 @@
       );
     }
 
-    const dayNutrMode = ci.nutritionMode || (hasMacroData(ci) ? 'manual' : settings.singleDayNutrition);
-    const macroLine = formatMacroLine(ci, isZh);
-    if (dayNutrMode === 'screenshot') {
-      lines.push(
-        isZh
-          ? '- 當日飲食營養（MyFitnessPal）：請參考我附上的 MyFitnessPal 截圖'
-          : '- Daily Nutrition (MyFitnessPal): See attached MyFitnessPal screenshot'
-      );
-    } else if (dayNutrMode === 'manual' && macroLine) {
-      lines.push(isZh ? `- 當日飲食營養（MyFitnessPal）：${macroLine}` : `- Daily Nutrition (MyFitnessPal): ${macroLine}`);
-    }
     if (!isRest && ci.caffeine) {
       lines.push(isZh ? `- 練前咖啡 / 提神：${ci.caffeine}` : `- Pre-Workout Caffeine: ${ci.caffeine}`);
     }
@@ -2380,44 +2363,6 @@
         ci.bodyweight !== null && ci.bodyweight !== undefined && ci.bodyweight !== ''
           ? String(ci.bodyweight)
           : '';
-      checkinCaloriesInput.value =
-        ci.calories !== null && ci.calories !== undefined && ci.calories !== ''
-          ? String(ci.calories)
-          : '';
-      checkinProteinInput.value =
-        ci.protein !== null && ci.protein !== undefined && ci.protein !== ''
-          ? String(ci.protein)
-          : '';
-      checkinCarbsGInput.value =
-        ci.carbsG !== null && ci.carbsG !== undefined && ci.carbsG !== ''
-          ? String(ci.carbsG)
-          : '';
-      checkinFatInput.value =
-        ci.fat !== null && ci.fat !== undefined && ci.fat !== ''
-          ? String(ci.fat)
-          : '';
-
-      const effectiveNutrMode =
-        ci.nutritionMode || (hasMacroData(ci) ? 'manual' : settings.singleDayNutrition);
-      if (checkinDayTypeControl) {
-      checkinDayTypeControl.addEventListener('click', (e) => {
-        const btn = e.target.closest('.seg-btn');
-        if (!btn) return;
-        const ci = getOrCreateCheckin(reviewDateKey);
-        ci.isRestDay = btn.dataset.dayType === 'rest';
-        saveCheckins();
-        renderReviewView();
-      });
-    }
-
-    if (checkinNutritionModePills) {
-        checkinNutritionModePills.querySelectorAll('.opt-pill').forEach((btn) => {
-          btn.classList.toggle('selected', btn.dataset.nutrMode === effectiveNutrMode);
-        });
-      }
-      if (checkinMacroGrid) {
-        checkinMacroGrid.classList.toggle('hidden', effectiveNutrMode !== 'manual');
-      }
 
       const prevBw = getPreviousBodyweightEntry(reviewDateKey);
       if (prevBw) {
@@ -4547,21 +4492,6 @@
       pasteBwBtn.addEventListener('click', handlePasteBodyweight);
     }
 
-    const bindMacroInput = (el, field) => {
-      if (!el) return;
-      el.addEventListener('input', () => {
-        const ci = getOrCreateCheckin(reviewDateKey);
-        const raw = el.value.trim();
-        ci[field] = raw === '' ? null : parseFloat(raw);
-        saveCheckins();
-        geminiPromptPreview.textContent = buildSingleDayPrompt(reviewDateKey);
-      });
-    };
-    bindMacroInput(checkinCaloriesInput, 'calories');
-    bindMacroInput(checkinProteinInput, 'protein');
-    bindMacroInput(checkinCarbsGInput, 'carbsG');
-    bindMacroInput(checkinFatInput, 'fat');
-
     if (checkinDayTypeControl) {
       checkinDayTypeControl.addEventListener('click', (e) => {
         const btn = e.target.closest('.seg-btn');
@@ -4573,19 +4503,6 @@
       });
     }
 
-    if (checkinNutritionModePills) {
-      checkinNutritionModePills.addEventListener('click', (e) => {
-        const btn = e.target.closest('[data-nutr-mode]');
-        if (!btn) return;
-        const mode = btn.dataset.nutrMode;
-        settings.singleDayNutrition = mode;
-        saveSettings();
-        const ci = getOrCreateCheckin(reviewDateKey);
-        ci.nutritionMode = mode;
-        saveCheckins();
-        renderReviewView();
-      });
-    }
     if (settingsMfpCsvInput) {
       settingsMfpCsvInput.addEventListener('change', (e) =>
         handleMfpCsvImport(e.target.files?.[0], settingsMfpCsvInput)

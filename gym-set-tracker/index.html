@@ -15,7 +15,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=2.9" />
+  <link rel="stylesheet" href="styles.css?v=2.10" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -24,7 +24,7 @@
       <div class="header-left">
         <div class="title-row">
           <h1 class="app-title" id="header-title">Today</h1>
-          <span class="version-badge" id="app-version-badge">v2.9</span>
+          <span class="version-badge" id="app-version-badge">v2.10</span>
         </div>
         <p class="app-subtitle" id="header-subtitle"></p>
       </div>
@@ -285,35 +285,6 @@
                 placeholder="Before eating or drinking"
               />
               <button type="button" id="paste-bw-btn" class="secondary-btn">Paste</button>
-            </div>
-          </div>
-
-          <div class="field-group">
-            <div class="field-label-row">
-              <span class="field-label">Daily Nutrition <span class="optional-tag">MyFitnessPal</span></span>
-            </div>
-            <div class="option-pills" id="checkin-nutrition-mode-pills">
-              <button type="button" class="opt-pill" data-nutr-mode="screenshot">MFP Screenshot</button>
-              <button type="button" class="opt-pill" data-nutr-mode="manual">Manual Numbers</button>
-              <button type="button" class="opt-pill" data-nutr-mode="none">Skip</button>
-            </div>
-            <div class="macro-grid hidden" id="checkin-macro-grid">
-              <div class="macro-box">
-                <input type="number" id="checkin-calories" class="macro-input" inputmode="numeric" min="0" step="1" placeholder="—" />
-                <label for="checkin-calories" class="macro-unit">kcal</label>
-              </div>
-              <div class="macro-box">
-                <input type="number" id="checkin-protein" class="macro-input" inputmode="decimal" min="0" step="1" placeholder="—" />
-                <label for="checkin-protein" class="macro-unit">Protein g</label>
-              </div>
-              <div class="macro-box">
-                <input type="number" id="checkin-carbs-g" class="macro-input" inputmode="decimal" min="0" step="1" placeholder="—" />
-                <label for="checkin-carbs-g" class="macro-unit">Carbs g</label>
-              </div>
-              <div class="macro-box">
-                <input type="number" id="checkin-fat" class="macro-input" inputmode="decimal" min="0" step="1" placeholder="—" />
-                <label for="checkin-fat" class="macro-unit">Fat g</label>
-              </div>
             </div>
           </div>
 
@@ -802,7 +773,7 @@
         <div class="setting-row">
           <div>
             <div class="setting-label">App Updates</div>
-            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.9</span></div>
+            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.10</span></div>
           </div>
           <button type="button" id="check-update-btn" class="secondary-btn">Check Now</button>
         </div>
@@ -855,7 +826,7 @@
           <button type="button" id="clear-all-btn" class="danger-btn small">Clear</button>
         </div>
       </div>
-      <p class="storage-note">IronLog <span id="settings-version-text">v2.9</span> · Stored privately on your iPhone, 100% offline.</p>
+      <p class="storage-note">IronLog <span id="settings-version-text">v2.10</span> · Stored privately on your iPhone, 100% offline.</p>
     </div>
   </div>
 
@@ -871,6 +842,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=2.9"></script>
+  <script src="app.js?v=2.10"></script>
 </body>
 </html>
