@@ -2355,6 +2355,30 @@ body {
   line-height: 1.4;
 }
 
+#weighin-prompt-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.weighin-prompt-input {
+  font-size: 24px;
+  font-weight: 700;
+  text-align: center;
+  padding: 14px;
+}
+
+.weighin-prompt-secondary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.weighin-prompt-secondary .secondary-btn {
+  flex: 1;
+}
+
 /* Update / Reboot Overlay */
 .update-overlay {
   position: fixed;

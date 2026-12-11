@@ -1,7 +1,7 @@
 (() => {
   'use strict';
 
-  const APP_VERSION = 'v2.12';
+  const APP_VERSION = 'v2.13';
   const STORAGE_KEY = 'ironlog_sets_v1';
   const SETTINGS_KEY = 'ironlog_settings_v1';
   const TEMPLATES_KEY = 'ironlog_templates_v1';
@@ -40,6 +40,7 @@
   let cloudSyncTimer = null;
   let isCloudSyncing = false;
   let suppressAutoSync = false;
+  let weighinPromptShownForDate = null;
   let activePlan = loadActivePlan();
   let pendingTemplateDateKey = null;
   let pendingTemplateExercises = [];
@@ -240,6 +241,13 @@
   const clearAllBtn = document.getElementById('clear-all-btn');
 
   const toastEl = document.getElementById('toast');
+  const weighinPromptModal = document.getElementById('weighin-prompt-modal');
+  const weighinPromptCloseBtn = document.getElementById('weighin-prompt-close-btn');
+  const weighinPromptForm = document.getElementById('weighin-prompt-form');
+  const weighinPromptInput = document.getElementById('weighin-prompt-input');
+  const weighinPromptRef = document.getElementById('weighin-prompt-ref');
+  const weighinPromptLaterBtn = document.getElementById('weighin-prompt-later-btn');
+  const weighinPromptSkipBtn = document.getElementById('weighin-prompt-skip-btn');
   const updateOverlay = document.getElementById('update-overlay');
   const updateOverlayTitle = document.getElementById('update-overlay-title');
   const updateOverlayStatus = document.getElementById('update-overlay-status');
@@ -1577,21 +1585,57 @@
     );
   }
 
-  // --- Standalone Quick Weigh-In Card & iPhone Calendar Reminder (.ics) ---
+  // --- Standalone Quick Weigh-In Card, Auto-Prompt Modal & iPhone Calendar Reminder (.ics) ---
+  function hasTodayBodyweight() {
+    const todayKey = getTodayKey();
+    const todayCi = checkins[todayKey];
+    return Boolean(
+      todayCi &&
+        todayCi.bodyweight !== null &&
+        todayCi.bodyweight !== undefined &&
+        todayCi.bodyweight !== '' &&
+        Number.isFinite(Number(todayCi.bodyweight)) &&
+        Number(todayCi.bodyweight) > 0
+    );
+  }
+
+  function closeWeighinPromptModal() {
+    if (weighinPromptModal) weighinPromptModal.classList.add('hidden');
+  }
+
+  function maybePromptDailyWeighin() {
+    if (!weighinPromptModal || isReloadingForUpdate) return;
+    const todayKey = getTodayKey();
+    if (hasTodayBodyweight()) return;
+    if (localStorage.getItem(WEIGHIN_DISMISS_KEY) === todayKey) return;
+    if (weighinPromptShownForDate === todayKey) return;
+
+    // Don't interrupt if another modal is currently open
+    const anyModalOpen = [editModal, saveTemplateModal, mergeExerciseModal, cloudModal, backupModal].some(
+      (m) => m && !m.classList.contains('hidden')
+    );
+    if (anyModalOpen) return;
+
+    weighinPromptShownForDate = todayKey;
+    const prevBw = getPreviousBodyweightEntry(todayKey);
+    if (weighinPromptRef) {
+      weighinPromptRef.textContent = prevBw
+        ? `Last: ${formatWeight(prevBw.weight)} ${prevBw.unit}`
+        : '';
+    }
+    if (weighinPromptInput) {
+      weighinPromptInput.value = '';
+      weighinPromptInput.placeholder = prevBw ? formatWeight(prevBw.weight) : '0.0';
+    }
+    weighinPromptModal.classList.remove('hidden');
+    setTimeout(() => weighinPromptInput && weighinPromptInput.focus(), 120);
+  }
+
   function renderQuickWeighinCard() {
     if (!quickWeighinCard) return;
     const todayKey = getTodayKey();
-    const todayCi = checkins[todayKey];
-    const hasTodayBw =
-      todayCi &&
-      todayCi.bodyweight !== null &&
-      todayCi.bodyweight !== undefined &&
-      todayCi.bodyweight !== '' &&
-      Number.isFinite(Number(todayCi.bodyweight)) &&
-      Number(todayCi.bodyweight) > 0;
-
     const dismissedDate = localStorage.getItem(WEIGHIN_DISMISS_KEY);
-    if (hasTodayBw || dismissedDate === todayKey) {
+    if (hasTodayBodyweight() || dismissedDate === todayKey) {
       quickWeighinCard.classList.add('hidden');
       return;
     }
@@ -4452,6 +4496,45 @@
       prefillFromWorkout(chip.dataset.workout);
     });
 
+    // Morning Weigh-In Auto-Prompt Modal events
+    if (weighinPromptForm) {
+      weighinPromptForm.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const val = parseFloat(weighinPromptInput.value);
+        if (!Number.isFinite(val) || val <= 0 || val > 500) {
+          showToast('Enter a valid body weight');
+          return;
+        }
+        const todayKey = getTodayKey();
+        const ci = getOrCreateCheckin(todayKey);
+        ci.bodyweight = Math.round(val * 10) / 10;
+        ci.bodyweightUnit = settings.unit;
+        saveCheckins();
+        closeWeighinPromptModal();
+        refreshActiveView();
+        showToast(`Morning weight saved: ${formatWeight(ci.bodyweight)} ${settings.unit}`);
+      });
+    }
+    if (weighinPromptCloseBtn) {
+      weighinPromptCloseBtn.addEventListener('click', closeWeighinPromptModal);
+    }
+    if (weighinPromptLaterBtn) {
+      weighinPromptLaterBtn.addEventListener('click', closeWeighinPromptModal);
+    }
+    if (weighinPromptSkipBtn) {
+      weighinPromptSkipBtn.addEventListener('click', () => {
+        localStorage.setItem(WEIGHIN_DISMISS_KEY, getTodayKey());
+        closeWeighinPromptModal();
+        renderQuickWeighinCard();
+        showToast('Skipped weigh-in for today');
+      });
+    }
+    if (weighinPromptModal) {
+      weighinPromptModal.addEventListener('click', (e) => {
+        if (e.target === weighinPromptModal) closeWeighinPromptModal();
+      });
+    }
+
     // Standalone Quick Weigh-In card on Log home
     if (quickWeighinCard) {
       quickWeighinCard.addEventListener('submit', (e) => {
@@ -5201,6 +5284,7 @@
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
         checkForUpdates(false);
+        maybePromptDailyWeighin();
         if (isCloudConfigured() && cloudConfig.pending && navigator.onLine) {
           pushBackupToGitHub({ manual: false });
         }
@@ -5223,6 +5307,7 @@
       pushBackupToGitHub({ manual: false });
     }
     registerServiceWorker();
+    setTimeout(() => maybePromptDailyWeighin(), 350);
   }
 
   init();

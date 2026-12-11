@@ -15,7 +15,7 @@
   <link rel="manifest" href="manifest.json" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <link rel="stylesheet" href="styles.css?v=2.12" />
+  <link rel="stylesheet" href="styles.css?v=2.13" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -24,7 +24,7 @@
       <div class="header-left">
         <div class="title-row">
           <h1 class="app-title" id="header-title">Today</h1>
-          <span class="version-badge" id="app-version-badge">v2.12</span>
+          <span class="version-badge" id="app-version-badge">v2.13</span>
         </div>
         <p class="app-subtitle" id="header-subtitle"></p>
       </div>
@@ -774,6 +774,42 @@
     </div>
   </div>
 
+  <!-- Morning Weigh-In Auto-Prompt Modal -->
+  <div id="weighin-prompt-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="weighin-prompt-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <div>
+          <h2 id="weighin-prompt-title" class="modal-title">Morning Weigh-In</h2>
+          <p class="app-subtitle" id="weighin-prompt-sub">Before eating or drinking</p>
+        </div>
+        <button type="button" class="icon-btn" id="weighin-prompt-close-btn" aria-label="Close">✕</button>
+      </div>
+      <form id="weighin-prompt-form" autocomplete="off">
+        <div class="field-group">
+          <div class="field-label-row">
+            <label for="weighin-prompt-input" class="field-label">Today's Weight (<span class="dynamic-unit">kg</span>)</label>
+            <span class="section-meta" id="weighin-prompt-ref"></span>
+          </div>
+          <input
+            type="number"
+            id="weighin-prompt-input"
+            class="text-input weighin-prompt-input"
+            inputmode="decimal"
+            step="0.1"
+            min="0"
+            placeholder="0.0"
+            required
+          />
+        </div>
+        <button type="submit" class="primary-btn">Save Weight</button>
+        <div class="weighin-prompt-secondary">
+          <button type="button" id="weighin-prompt-later-btn" class="secondary-btn">Later</button>
+          <button type="button" id="weighin-prompt-skip-btn" class="text-btn">Skip Today</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Cloud Auto-Backup Modal (GitHub Private Repo) -->
   <div id="cloud-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="cloud-modal-title">
     <div class="modal-sheet">
@@ -841,7 +877,7 @@
         <div class="setting-row">
           <div>
             <div class="setting-label">App Updates</div>
-            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.12</span></div>
+            <div class="setting-desc">Current version: <span id="settings-version-inline">v2.13</span></div>
           </div>
           <button type="button" id="check-update-btn" class="secondary-btn">Check Now</button>
         </div>
@@ -894,7 +930,7 @@
           <button type="button" id="clear-all-btn" class="danger-btn small">Clear</button>
         </div>
       </div>
-      <p class="storage-note">IronLog <span id="settings-version-text">v2.12</span> · Stored privately on your iPhone, 100% offline.</p>
+      <p class="storage-note">IronLog <span id="settings-version-text">v2.13</span> · Stored privately on your iPhone, 100% offline.</p>
     </div>
   </div>
 
@@ -910,6 +946,6 @@
   <!-- Toast Notification -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="app.js?v=2.12"></script>
+  <script src="app.js?v=2.13"></script>
 </body>
 </html>
